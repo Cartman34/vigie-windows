@@ -109,6 +109,14 @@ foreach ($c in $clients) {
 }
 $clientTable = if ($clientRows.Count) { @{ columns = @('Compte', 'État', 'PID', 'Dernier battement'); rows = $clientRows } } else { $null }
 $clientReason = if ($missing.Count) { (@($missing | ForEach-Object { "$($_.Account) : $($_.Said.ToLower())" }) -join ' ; ') } else { $null }
+<#
+    "2 EN MARCHE" SAID NOTHING OF WHAT THE SECOND ONE WAS DOING. A client app in a session left open behind a user
+    switch runs on a desktop nobody is looking at: it is not a fault, and it is not the same thing as a client app
+    in front of somebody. The value counts those that are, and names the others.
+#>
+$clientsAside = @($clients | Where-Object { "$($_.Session)" -ne 'active' }).Count
+$clientValue = "$(@($clients | Where-Object { "$($_.Session)" -eq 'active' }).Count) en marche" +
+               $(if ($clientsAside) { ", $clientsAside en session déconnectée" } else { '' })
 $clientGuide = if ($missing.Count) {
     "Une app cliente devrait battre toutes les huit secondes tant que la session de son compte est ouverte. " +
     $clientReason + '.' + [Environment]::NewLine + [Environment]::NewLine +
@@ -144,7 +152,7 @@ $fields = @(
         -Kind 'text' -Status $(if ($refreshBad.Count) { 'warn' } else { 'ok' }) -Table $refreshTable -Reason $refreshReason `
         -Help "Ce que l'app serveur calcule d'elle-même, sans que personne ne regarde : son intervalle dépend du mode en cours. Un calcul en échec est mis en attente, un calcul trop long est signalé — jamais arrêté."
     New-Field -Key 'clients' -Label 'Apps clientes' `
-        -Value $(if ($missing.Count) { "$($missing.Count) disparue(s)" } else { "$(@($clients | Where-Object { $_.Session }).Count) en marche" }) `
+        -Value $(if ($missing.Count) { "$($missing.Count) disparue(s)" } else { $clientValue }) `
         -Kind 'text' -Status $clientStatus -Table $clientTable -Reason $clientReason -Guide $clientGuide `
         -FixAction $(if ($missing.Count) { 'repair-tasks' } else { $null }) `
         -Help "Une app cliente par compte : son battement de cœur dit qu'elle est là. Un compte sans session ouverte n'en a pas, et ce n'est pas un défaut."

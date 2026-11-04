@@ -125,16 +125,25 @@ function Get-ClientWatchRows {
         $beat = Get-ClientHeartbeat -Account $name
         if (-not $beat) { continue }
         $silentMin = [int][Math]::Floor(($nowUtc - $beat.At).TotalMinutes)
-        $gone = $silentMin -ge $SilentMinutes
+        <#
+            A SESSION LEFT OPEN IS NOT A SESSION SOMEBODY IS IN -- and the difference decides everything that
+            follows. The loop above walks the loaded registries, which is cheap and tells which accounts have a
+            session AT ALL; Windows is then asked what that session is worth. A client app silent in a disconnected
+            session has lost nothing: nobody is looking at its icon.
+        #>
+        $sessionState = Get-AccountSessionState -Account $name
+        $gone = ($silentMin -ge $SilentMinutes) -and ($sessionState -eq 'active')
         $said = if ($gone) {
                     "Disparue, muette depuis " + $(if ($silentMin -ge 60) { "$([int][Math]::Floor($silentMin / 60)) h $($silentMin % 60) min" } else { "$silentMin min" })
+                } elseif ($sessionState -ne 'active') {
+                    "Session déconnectée — " + $(if ($silentMin -ge $SilentMinutes) { "app cliente muette" } else { "app cliente en marche" })
                 } else {
                     # The beat's own state is not repeated when it says what we already say: "En marche (En marche)".
                     "En marche" + $(if ($beat.State -and $beat.State -ne 'En marche') { " ($($beat.State))" } else { '' })
                 }
         $rows += [pscustomobject]@{
             Account   = $name
-            Session   = $true
+            Session   = $sessionState
             Said      = $said
             Status    = $(if ($gone) { 'warn' } else { 'ok' })
             Silent    = $silentMin
@@ -251,6 +260,18 @@ function Update-ClientWatch {
             ended, and the card says so. An id could have been reused by another PowerShell, and the consequence of
             believing it is exactly the right one: we do nothing.
         #>
+        <#
+            NOTHING IS BROUGHT BACK INTO A SESSION NOBODY IS IN.
+            A client app exists to hold an icon, raise a notification and show the panel on ITS desktop. In a
+            session left open behind a user switch there is no such desktop: relaunching there spends a process,
+            sixty megabytes and a start of the account's task for nobody. Read on 04/11 on the Famille account,
+            disconnected since the machine started.
+        #>
+        if ((Get-AccountSessionState -Account "$($r.Account)") -ne 'active') {
+            try { Write-Log -Backend $Backend -Name 'state' -Message (
+                    "app cliente de $($r.Account) : aucune relance, sa session est ouverte mais personne n'y est") } catch { }
+            continue
+        }
         $alive = $false
         try {
             $held = Get-Process -Id ([int]$row.Beat.ProcessId) -ErrorAction Stop
