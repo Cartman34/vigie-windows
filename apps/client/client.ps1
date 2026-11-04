@@ -489,6 +489,37 @@ public static bool Close(System.IntPtr h) {
             return $null
         }
 
+        <#
+            THE PANEL'S WINDOW IS NAMED HERE, AND NOWHERE ELSE.
+
+            What follows is the ONE place that says what the panel's own window is made of. It is a gesture of the
+            client app, not a line of flags buried inside the opening: the day this app is rewritten in C#, that
+            window becomes a WebView2 control and this is the only thing that changes -- the opening below goes on
+            asking for "the panel's window" and gets one.
+
+            ITS OWN PROFILE, BECAUSE CHROME BRINGS BACK WHAT IT WAS SHOWING.
+
+            Opening `--app=` while the browser is NOT already running is a cold start: Chrome then applies its own
+            startup setting and restores every window of the last session, with Vigie's on top. No flag turns that
+            off -- it belongs to the profile, not to the command line. So the panel's window gets a profile of its
+            own, which has nothing to bring back. It lives in the client app's cache (D33, D65): an account that
+            loses it simply opens on a fresh one, which is what a cache is.
+
+            A profile nobody has ever opened would greet that window with Chrome's welcome screen and its question
+            about the default browser, so both are answered here, once.
+        #>
+        $panelWindowArguments = {
+            param([Parameter(Mandatory)][string]$Url)
+            $profileDir = Get-VarPath -Backend $clientRoot -Kind 'cache' -File 'panel-window-profile'
+            return @(
+                "--app=$Url",
+                '--window-size=1240,840',
+                "--user-data-dir=$profileDir",
+                '--no-first-run',
+                '--no-default-browser-check'
+            )
+        }
+
         # Opens the dedicated window (a browser in --app mode).
         #
         # WHY WE CHECK INSTEAD OF TRUSTING Start-Process
@@ -570,7 +601,7 @@ public static bool Close(System.IntPtr h) {
                 $procName = [IO.Path]::GetFileNameWithoutExtension($exe)
                 $before = @(Get-Process -Name $procName -ErrorAction SilentlyContinue).Count
                 try {
-                    $p = Start-ChildProcess -FilePath $exe -Arguments @("--app=$url", '--window-size=1240,840') `
+                    $p = Start-ChildProcess -FilePath $exe -Arguments (& $panelWindowArguments -Url $url) `
                                             -Options @{ PassThru = $true }
                 } catch {
                     TLog ("openApp : " + $exe + " refuse (" + $_.Exception.Message + ")")
