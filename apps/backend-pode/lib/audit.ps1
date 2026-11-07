@@ -184,16 +184,39 @@ function Invoke-ActionById {
                 must know are CARDS, not our files.
             #>
 
-            if ($res -and $res.result -and $res.result.PSObject.Properties['invalidate']) {
+            <#
+                THE SAME READING AS BELOW, AND FOR THE SAME REASON: a hashtable does not carry its keys in
+                PSObject.Properties, so this test was false for every action answering `result = @{ ... }` and the
+                instruction was removed from nothing -- it left for the browser exactly as before.
+            #>
+            if ($res -and $res.result) {
                 try {
-                    if ($res.result -is [System.Collections.IDictionary]) { $res.result.Remove('invalidate') }
-                    else { $res.result.PSObject.Properties.Remove('invalidate') }
+                    if ($res.result -is [System.Collections.IDictionary]) {
+                        if ($res.result.Contains('invalidate')) { $res.result.Remove('invalidate') }
+                    } elseif ($res.result.PSObject.Properties['invalidate']) {
+                        $res.result.PSObject.Properties.Remove('invalidate')
+                    }
                 } catch { }
             }
         } catch { }
-        # An action can return "ok = false" without throwing: that is a failure, and it is traced as such. Relying
-        # on try/catch alone would let the polite failures through.
-        $succeeded = -not ($res -and $res.result -and $res.result.PSObject.Properties['ok'] -and $res.result.ok -eq $false)
+        <#
+            An action can return "ok = false" without throwing: that is a failure, and it is traced as such.
+            Relying on try/catch alone would let the polite failures through.
+
+            AND THE KEY IS READ WHATEVER THE RESULT IS MADE OF. The test went through PSObject.Properties, which
+            a HASHTABLE does not fill with its own keys -- only a [pscustomobject] does. Every action answering
+            `result = @{ ok = $false }`, which is most of them, was therefore recorded as a success: on 07/11 the
+            log diagnosis refused a request for want of an account, said so, and published "succeeded in 11 s"
+            where the operations are read. A refusal announced as a success sends the reader looking for files
+            that were never copied.
+        #>
+        $said = $null
+        if ($res -and $res.result) {
+            if ($res.result -is [System.Collections.IDictionary]) {
+                if ($res.result.Contains('ok')) { $said = $res.result['ok'] }
+            } elseif ($res.result.PSObject.Properties['ok']) { $said = $res.result.ok }
+        }
+        $succeeded = -not ($null -ne $said -and $said -eq $false)
         Write-VigieAudit -Outcome $(if ($succeeded) { 'done' } else { 'failed' }) -Action $Type -Module $Module `
                          -Requester $requester -Rights $rights -Detail ("" + $res.message) `
                          -Milliseconds ([int]$timer.ElapsedMilliseconds) -Backend $Backend

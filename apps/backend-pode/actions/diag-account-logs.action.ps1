@@ -30,7 +30,7 @@ $account = if ($Params -and $Params.account) { "$($Params.account)" } else { $nu
 $days = 2
 if ($Params -and $Params.days) { try { $days = [Math]::Max(1, [int]$Params.days) } catch { } }
 $since = (Get-Date).AddDays(-$days)
-if (-not $account) { return @{ message = "Aucun compte precise."; result = @{ ok = $false } } }
+if (-not $account) { return @{ message = "Aucun compte précisé : indiquez le compte à diagnostiquer."; result = @{ ok = $false } } }
 
 # The account must exist on THIS machine: we are not going to read some arbitrary path.
 $connu = Get-AccountByName -Name $account
