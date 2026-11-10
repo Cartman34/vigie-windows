@@ -40,52 +40,76 @@ try {
 # middleware runs in a separate runspace: it has neither the variables nor the functions of this file. Loading
 # common.ps1 there at every request would cost a full load per API call.
 $env:VIGIE_AUTH_SESSIONS = Get-SessionStorePath -Kind 'sessions' -Backend $backend
+# AND THE LOG FOLDER, for the same reason: the middleware cannot call Write-Log (it has no common.ps1), yet it
+# must be able to say why it failed. It writes the state journal's line itself, in the same shape.
+$env:VIGIE_LOG_DIR = $logDir
 
 # --- Security: a Bearer token OR a session cookie, plus anti-CSRF (a local origin) ---
 Add-PodeMiddleware -Name 'security' -ScriptBlock {
-    $req = $WebEvent.Request
-    $p = $req.Url.AbsolutePath
-    if ($p -notlike '/api/*') { return $true }      # the interface, or a static file
-    if ($p -like '*/health')  { return $true }
-    # The request for a ticket authenticates ITSELF DIFFERENTLY: through the account's secret, which it carries in
-    # its body. The client app has no API token -- that is precisely what we are replacing. The route checks for
-    # itself, and refuses if the secret does not match.
-    if ($p -like '*/session/ticket') { return $true }
+    # NO FAULT OF THIS MIDDLEWARE LEAVES THE SERVER UNNAMED. It runs on every request, in a runspace that has
+    # neither common.ps1 nor Write-Log. Without this try/catch its own errors went to Pode's error log as
+    # "<ScriptBlock>, <No file> : ligne 26" -- a line number inside a text PODE REBUILT, which matches no line of
+    # this file and names nothing (thirteen times on 06/11). PositionMessage, itself, carries the offending
+    # SOURCE LINE verbatim. And the answer is 500, not a pass: a security check that broke has authorised nothing.
+    try {
+        $req = $WebEvent.Request
+        $p = $req.Url.AbsolutePath
+        if ($p -notlike '/api/*') { return $true }      # the interface, or a static file
+        if ($p -like '*/health')  { return $true }
+        # The request for a ticket authenticates ITSELF DIFFERENTLY: through the account's secret, which it carries in
+        # its body. The client app has no API token -- that is precisely what we are replacing. The route checks for
+        # itself, and refuses if the secret does not match.
+        if ($p -like '*/session/ticket') { return $true }
 
-    # 1) WHO IS SPEAKING? Two proofs accepted, and one is enough.
-    #
-    #    - the session cookie, laid down after a ticket was consumed: the normal road for a page opened by an
-    #      account's client app;
-    #    - the API token, the historical road, kept as long as not every caller has moved to the cookie
-    #      (diagnostics, scripts).
-    $authOk = $false
-    if ($req.Headers['Authorization'] -eq ("Bearer " + $env:VIGIE_TOKEN)) { $authOk = $true }
-    if (-not $authOk) {
-        $sid = $null
-        try { $sid = (Get-PodeCookie -Name 'vigie_session').Value } catch { }
-        if ($sid -and $sid -match '^[A-Za-z0-9]{8,64}$' -and $env:VIGIE_AUTH_SESSIONS) {
-            $f = Join-Path $env:VIGIE_AUTH_SESSIONS ($sid + '.json')
-            if (Test-Path -LiteralPath $f) { $authOk = $true }
+        # 1) WHO IS SPEAKING? Two proofs accepted, and one is enough.
+        #
+        #    - the session cookie, laid down after a ticket was consumed: the normal road for a page opened by an
+        #      account's client app;
+        #    - the API token, the historical road, kept as long as not every caller has moved to the cookie
+        #      (diagnostics, scripts).
+        $authOk = $false
+        if ($req.Headers['Authorization'] -eq ("Bearer " + $env:VIGIE_TOKEN)) { $authOk = $true }
+        if (-not $authOk) {
+            $sid = $null
+            try { $sid = (Get-PodeCookie -Name 'vigie_session').Value } catch { }
+            if ($sid -and $sid -match '^[A-Za-z0-9]{8,64}$' -and $env:VIGIE_AUTH_SESSIONS) {
+                $f = Join-Path $env:VIGIE_AUTH_SESSIONS ($sid + '.json')
+                if (Test-Path -LiteralPath $f) { $authOk = $true }
+            }
         }
-    }
-    if (-not $authOk) {
-        Set-PodeResponseStatus -Code 401
+        if (-not $authOk) {
+            Set-PodeResponseStatus -Code 401
+            return $false
+        }
+        # 2) Anti-CSRF: the requests that change something must come from a local origin
+        $method = ("" + $WebEvent.Method).ToUpperInvariant()
+        if ($method -ne 'GET' -and $method -ne 'HEAD') {
+            $origin = $req.Headers['Origin']; if (-not $origin) { $origin = $req.Headers['Referer'] }
+            # The PORT derives from config.psd1 (through VIGIE_PORT, laid down by start.ps1): no duplication.
+            # 127.0.0.1 and localhost are NOT a copy of BindAddress: they are the white list of LOOPBACK origins,
+            # deliberately fixed. Even if BindAddress changed, only a local origin must be accepted. A Pode middleware
+            # runs in a separate runspace: $cfg is not visible there, hence the passing through environment variables.
+            $allowed = @("http://127.0.0.1:$($env:VIGIE_PORT)", "http://localhost:$($env:VIGIE_PORT)")
+            $ok = $false
+            foreach ($a in $allowed) { if ($origin -and $origin.StartsWith($a)) { $ok = $true } }
+            if (-not $ok) { Set-PodeResponseStatus -Code 403; return $false }
+        }
+        return $true
+    } catch {
+        try {
+            $where = (("" + $_.InvocationInfo.PositionMessage) -replace '\s*
+?
+\s*', ' ')
+            $entry = '{0} [ERROR] {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'),
+                     ("securite : " + $_.Exception.Message + " -- " + $where)
+            if ($env:VIGIE_LOG_DIR) {
+                Add-Content -Encoding UTF8 -Value $entry `
+                            -Path (Join-Path $env:VIGIE_LOG_DIR ('state_' + (Get-Date -Format 'yyyyMMdd') + '.log'))
+            }
+        } catch { }
+        Set-PodeResponseStatus -Code 500
         return $false
     }
-    # 2) Anti-CSRF: the requests that change something must come from a local origin
-    $method = ("" + $WebEvent.Method).ToUpperInvariant()
-    if ($method -ne 'GET' -and $method -ne 'HEAD') {
-        $origin = $req.Headers['Origin']; if (-not $origin) { $origin = $req.Headers['Referer'] }
-        # The PORT derives from config.psd1 (through VIGIE_PORT, laid down by start.ps1): no duplication.
-        # 127.0.0.1 and localhost are NOT a copy of BindAddress: they are the white list of LOOPBACK origins,
-        # deliberately fixed. Even if BindAddress changed, only a local origin must be accepted. A Pode middleware
-        # runs in a separate runspace: $cfg is not visible there, hence the passing through environment variables.
-        $allowed = @("http://127.0.0.1:$($env:VIGIE_PORT)", "http://localhost:$($env:VIGIE_PORT)")
-        $ok = $false
-        foreach ($a in $allowed) { if ($origin -and $origin.StartsWith($a)) { $ok = $true } }
-        if (-not $ok) { Set-PodeResponseStatus -Code 403; return $false }
-    }
-    return $true
 }
 
 # --- Who is speaking: the opening ticket --------------------------------------
@@ -625,7 +649,14 @@ Add-PodeTimer -Name 'vigie-watch' -Interval 30 -ScriptBlock {
         try { $null = Set-VigieToastIdentity -InstallPath (Get-RepoRoot) } catch { }
         }
     } catch {
-        try { Write-Log -Backend $env:VIGIE_BACKEND -Name 'state' -Level 'ERROR' `
-                        -Message ("veille : " + $_.Exception.Message) } catch { }
+        # THE SOURCE LINE, NOT THE MESSAGE ALONE. "You cannot call a method on a null-valued expression" names
+        # nothing by itself, and the line number Pode prints belongs to a text it rebuilt, not to this file.
+        # PositionMessage carries the offending line verbatim; it is folded onto one line so the journal stays
+        # one entry per event.
+        try {
+            $where = (("" + $_.InvocationInfo.PositionMessage) -replace '\s*\r?\n\s*', ' ')
+            Write-Log -Backend $env:VIGIE_BACKEND -Name 'state' -Level 'ERROR' `
+                      -Message ("veille : " + $_.Exception.Message + " -- " + $where)
+        } catch { }
     }
 }
