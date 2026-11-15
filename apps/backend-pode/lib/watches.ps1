@@ -136,12 +136,19 @@ function Update-WslUsage {
 
 function Invoke-DiskWatch {
     param([string]$Backend = (Get-BackendRoot))
-    foreach ($held in @(Get-HeldResources -Backend $Backend)) {
-        if ("$($held.resource)" -eq 'machine') { return $null }
-    }
-    # NOT WHILE HE IS PLAYING: an analysis walks the whole disk, and that is felt.
-    if (@(Get-ActiveModes -Backend $Backend).Count) { return $null }
+    <#
+        IS THERE ANYTHING TO DO, BEFORE WHETHER WE MAY DO IT.
 
+        This watch may start one analysis a day, and the pass runs every thirty seconds. The two questions it asks
+        are not of the same nature: its own date and the fall of free space say whether there is ANYTHING TO DO --
+        three files, 80 ms all told; the resources held and the active modes say whether we are ALLOWED TO DO IT --
+        the accounts' inventory and a processor sample, 2 700 ms measured on 15/11.
+
+        The permission used to be asked first, so almost three seconds were spent, every thirty seconds, to
+        establish that there was nothing to do today. The task overran its 5 s ceiling on every pass: an error a
+        minute for days, which buried every other one. Asking in this order changes no verdict -- nothing is
+        started without both answers -- and the cost now falls on the day something may actually happen.
+    #>
     $dropGb = 10.0
     $minHours = 24
     try { $dropGb = [double](Get-ModuleSetting -Unit 'system' -Key 'AutoScanDropGb' -Backend $Backend) } catch { }
@@ -161,6 +168,13 @@ function Invoke-DiskWatch {
 
     $fall = Get-DiskFreeFall -Backend $Backend -Hours $minHours
     if ($null -eq $fall -or $fall -lt $dropGb) { return $null }
+
+    # AND NOW, MAY WE? An installation holding the machine, or a game: an analysis walks the whole disk, and that is
+    # felt. Reached only when there is something to start, so its cost is paid once a day instead of twice a minute.
+    foreach ($held in @(Get-HeldResources -Backend $Backend)) {
+        if ("$($held.resource)" -eq 'machine') { return $null }
+    }
+    if (@(Get-ActiveModes -Backend $Backend).Count) { return $null }
 
     $fr = [Globalization.CultureInfo]::GetCultureInfo('fr-FR')
     $depth = 3; $top = 10
