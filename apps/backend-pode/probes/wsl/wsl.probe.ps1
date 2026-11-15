@@ -4,7 +4,15 @@
     registry and the processes instead. Fast, and nothing can freeze on it.
 #>
 $backend = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-. (Join-Path $backend 'lib/common.ps1')
+# ONLY THE PIECES THIS PROBE USES (lib/pieces.ps1). The whole library costs 1 500 ms and 62 Mo in a
+# process whose job is one card -- and a probe is run INSIDE the worker, which has already paid for it once.
+# The list is what this file CALLS; pieces.ps1 adds what those pieces need in turn, read from their @uses:
+# headers, so it stays true without being maintained here. The files beside the pieces are always all taken:
+# a piece's own code may say Get-Label, and a $script: variable is read in the scope of the script running.
+. (Join-Path $backend 'lib/pieces.ps1')
+$vigieLib = Join-Path $backend 'lib'
+foreach ($piece in (Get-VigiePieceFiles -LibDir $vigieLib -Pieces @('accounts', 'contract', 'paths', 'requester', 'settings', 'watches', 'win-accounts'))) { . $piece }
+foreach ($sideFile in (Get-VigieSideFiles -LibDir $vigieLib)) { . $sideFile }
 $installed = [bool](Get-Command wsl.exe -ErrorAction SilentlyContinue)
 $default = '(aucune)'
 # WSL distributions are installed PER USER. The server runs under the service account, so the

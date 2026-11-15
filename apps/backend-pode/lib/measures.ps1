@@ -1,6 +1,6 @@
 ﻿# @author Florent HAZARD <f.hazard@sowapps.com>
 # @layer: subject
-# @uses: config, format, games, lock, log, paths, retention, series, store, var, watch-engine
+# @uses: config, format, games, lock, log, measure-catalog, paths, retention, series, store, var, watch-engine
 <#
     Intent: THE HISTORY OF A MEASURE, kept as a series: one file per day per measure, a point written only when it says something new, and a window of it read back for a graph. The purge is part of the subject -- a history that grows without limit is a disk that fills.
     Usage: dot-sourced by common.ps1, never run on its own.
@@ -31,7 +31,8 @@ function Write-MeasureSamples {
         # before recomputing, so it worked by the accident of scope, and failed in silence anywhere else: the catch
         # below turned it into a warning saying the sampling was skipped. Caught on 16/10 while adding a measure.
         $nowUtc = [datetime]::UtcNow
-        $ids = @($script:MeasureCatalog.Keys | Where-Object { $script:MeasureCatalog[$_].Probe -eq $Probe })
+        $catalog = Get-MeasureCatalog
+        $ids = @($catalog.Keys | Where-Object { $catalog[$_].Probe -eq $Probe })
         if ($ids.Count -eq 0) { return }
         $cfg = Get-Config -Backend $Backend
         $global = Get-HistoryConfig -Backend $Backend -Config $cfg
@@ -44,7 +45,7 @@ function Write-MeasureSamples {
             try { $index = Get-Content -LiteralPath $indexFile -Raw | ConvertFrom-Json } catch { }
         }
         foreach ($id in ($ids | Sort-Object)) {
-            $cat = $script:MeasureCatalog[$id]
+            $cat = (Get-MeasureCatalog)[$id]
             $eff = Get-HistoryConfig -Backend $Backend -MeasureId $id -Config $cfg
             if (-not $eff.Enabled) { continue }
             $sample = $null
@@ -157,7 +158,7 @@ function Get-MeasureDefinition {
         [string]$Backend = (Get-BackendRoot),
         [Parameter(Mandatory)][string]$MeasureId
     )
-    $cat = $script:MeasureCatalog[$MeasureId]
+    $cat = (Get-MeasureCatalog)[$MeasureId]
     if ($cat) { return $cat }
     if ($MeasureId -notlike 'watch.*') { return $null }
     $key = $MeasureId.Substring(6)

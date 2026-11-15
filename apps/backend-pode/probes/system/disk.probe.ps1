@@ -12,7 +12,15 @@
    To try it without waiting for a real analysis: VIGIE_FAKE_DISKSCAN=<path to a JSON> makes it read that file
    instead of the cache (the data stays real measurements). #>
 $backend = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-. (Join-Path $backend 'lib/common.ps1')
+# ONLY THE PIECES THIS PROBE USES (lib/pieces.ps1). The whole library costs 1 500 ms and 62 Mo in a
+# process whose job is one card -- and a probe is run INSIDE the worker, which has already paid for it once.
+# The list is what this file CALLS; pieces.ps1 adds what those pieces need in turn, read from their @uses:
+# headers, so it stays true without being maintained here. The files beside the pieces are always all taken:
+# a piece's own code may say Get-Label, and a $script: variable is read in the scope of the script running.
+. (Join-Path $backend 'lib/pieces.ps1')
+$vigieLib = Join-Path $backend 'lib'
+foreach ($piece in (Get-VigiePieceFiles -LibDir $vigieLib -Pieces @('contract', 'format', 'measures', 'operations', 'paths', 'settings', 'store', 'var', 'watches'))) { . $piece }
+foreach ($sideFile in (Get-VigieSideFiles -LibDir $vigieLib)) { . $sideFile }
 
 # --- The machine's FIXED discs ------------------------------------------------
 # Generic: the system disc gives the card's status, the other fixed discs (if there are any) are listed. Nothing

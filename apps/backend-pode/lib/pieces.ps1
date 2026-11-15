@@ -72,3 +72,48 @@ function Get-VigiePieceFiles {
     }
     return @($files)
 }
+
+<#
+    AND THE FILES THAT SIT BESIDE THE PIECES.
+
+    A few readings are not pieces of `lib/` at all: the display vocabulary and the labels, the account secret, who
+    listens on a port, the memory and processor load, who holds a file. They live in `scripts/lib/`, each loadable
+    alone, and `common.ps1` sources them after the pieces -- THROUGH THIS LIST, so that the facade and a caller
+    that wants only a few pieces name the same five files in the same order, from one place.
+
+    THEY ARE ALWAYS ALL LOADED, and not chosen like the pieces. `console-ui.ps1` and the `i18n.ps1` it brings hold
+    thirty-seven `$script:` variables between them, and a `$script:` variable is read in the scope of the script
+    RUNNING, not the one that defined the function (measured on 15/11: a guard that skipped a second load broke
+    two probes on exactly that). So a probe that calls a piece whose code says `Get-Label` needs those files in
+    its own scope, whether or not it says `Get-Label` itself -- and no reading of the calls can tell it so.
+    Together they cost a few tens of milliseconds, against the first error they would otherwise cause at run time.
+
+    One that is missing is skipped in silence, exactly as `common.ps1` skipped it: a reading absent from an
+    installation must not stop a caller that never uses it.
+#>
+$script:VigieSideFiles = @(
+    'console-ui.ps1',      # the display vocabulary AND, through it, the labels
+    'account-secret.ps1',  # laying down an account's secret, its rights, reading it back suspiciously
+    'tcp-ports.ps1',       # who listens on a port, asked of Windows directly
+    'system-metrics.ps1',  # memory and processor load, asked of Windows directly
+    'file-locks.ps1'       # who holds a file, through the Restart Manager
+)
+
+function Get-VigieSideFiles {
+    param(
+        # Named by FILE, not by subject: that is what they are -- single files with no `@uses:` header and nothing
+        # to resolve. Left out, the whole list is returned, which is what every caller wants.
+        [string[]]$Files = @(),
+        [string]$LibDir = $PSScriptRoot
+    )
+    $wanted = @($(if (@($Files).Count) { $Files } else { $script:VigieSideFiles }))
+    # lib -> backend -> apps -> the repository, where scripts/lib sits.
+    $repo = Split-Path (Split-Path (Split-Path $LibDir -Parent) -Parent) -Parent
+    $out = @()
+    foreach ($name in $wanted) {
+        if (-not "$name") { continue }
+        $file = Join-Path (Join-Path $repo 'scripts/lib') $name
+        if (Test-Path -LiteralPath $file) { $out += $file }
+    }
+    return @($out)
+}

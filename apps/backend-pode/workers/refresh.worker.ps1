@@ -11,7 +11,27 @@
 #>
 param([string]$Backend, [string]$ArgsB64)
 if (-not $Backend) { return }
-. (Join-Path $Backend 'lib/common.ps1')
+<#
+    ONLY THE PIECES THIS WORKER USES (lib/pieces.ps1).
+
+    A computation starts every thirty seconds, in a process of its own, and loading the whole library cost it
+    1 400 ms and some eight megabytes it never touches. The seven subjects below are what this file CALLS;
+    pieces.ps1 adds what they need in turn from their own `@uses:` headers, so the list stays true without being
+    maintained here.
+
+    THE PROBE LOADS ITS OWN, in its own scope, and that is what makes this possible: until 15/11 every probe
+    dot-sourced `common.ps1`, so narrowing here only moved the full load one step further on -- and made it
+    slower, since it then became the FIRST load of the process. Measured once both were narrowed, for one
+    computation: perf 2 313 ms -> 1 244, defender 1 669 -> 1 336, and about eight megabytes less in each case.
+
+    The files beside the pieces are always all taken: a piece's own code may say `Get-Label`, and a `$script:`
+    variable is read in the scope of the script RUNNING, not the one that defined the function.
+#>
+. (Join-Path $Backend 'lib/pieces.ps1')
+$vigieLib = Join-Path $Backend 'lib'
+foreach ($piece in (Get-VigiePieceFiles -LibDir $vigieLib `
+                        -Pieces @('client-app', 'config', 'log', 'native', 'probe-file', 'probe-run', 'scheduler'))) { . $piece }
+foreach ($sideFile in (Get-VigieSideFiles -LibDir $vigieLib)) { . $sideFile }
 
 $key = $null
 $probe = $null

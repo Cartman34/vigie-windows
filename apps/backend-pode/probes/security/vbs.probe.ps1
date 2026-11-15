@@ -1,7 +1,15 @@
 ﻿# @author Florent HAZARD <f.hazard@sowapps.com>
 <# A probe: virtualisation security (VBS / memory integrity). READ ONLY. Intent: say which of the two branches of the compromise this computer is on, and report only the state that calls for a gesture. Usage: run by the scheduler like any probe. #>
 $backend = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-. (Join-Path $backend 'lib/common.ps1')
+# ONLY THE PIECES THIS PROBE USES (lib/pieces.ps1). The whole library costs 1 500 ms and 62 Mo in a
+# process whose job is one card -- and a probe is run INSIDE the worker, which has already paid for it once.
+# The list is what this file CALLS; pieces.ps1 adds what those pieces need in turn, read from their @uses:
+# headers, so it stays true without being maintained here. The files beside the pieces are always all taken:
+# a piece's own code may say Get-Label, and a $script: variable is read in the scope of the script running.
+. (Join-Path $backend 'lib/pieces.ps1')
+$vigieLib = Join-Path $backend 'lib'
+foreach ($piece in (Get-VigiePieceFiles -LibDir $vigieLib -Pieces @('contract', 'device-guard', 'updates'))) { . $piece }
+foreach ($sideFile in (Get-VigieSideFiles -LibDir $vigieLib)) { . $sideFile }
 
 # ONE single reading of the state for the whole subject (D15): the probe and the switches share
 # Get-DeviceGuardState. It tells what is RUNNING from what is REQUESTED -- a switch only takes effect at the next

@@ -6,7 +6,15 @@
     list of titles (unfoldable).
 #>
 $backend = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-. (Join-Path $backend 'lib/common.ps1')
+# ONLY THE PIECES THIS PROBE USES (lib/pieces.ps1). The whole library costs 1 500 ms and 62 Mo in a
+# process whose job is one card -- and a probe is run INSIDE the worker, which has already paid for it once.
+# The list is what this file CALLS; pieces.ps1 adds what those pieces need in turn, read from their @uses:
+# headers, so it stays true without being maintained here. The files beside the pieces are always all taken:
+# a piece's own code may say Get-Label, and a $script: variable is read in the scope of the script running.
+. (Join-Path $backend 'lib/pieces.ps1')
+$vigieLib = Join-Path $backend 'lib'
+foreach ($piece in (Get-VigiePieceFiles -LibDir $vigieLib -Pieces @('contract', 'format', 'log', 'operations', 'store', 'update-audit', 'updates', 'var'))) { . $piece }
+foreach ($sideFile in (Get-VigieSideFiles -LibDir $vigieLib)) { . $sideFile }
 # THE LIST IS BUILT ONCE, here as in the choice dialog.
 # This probe used to count it its own way and the dialog its own: the card announced 49
 # where the dialog offered 48, seen on screen on 11/09. Two numbers for one thing.

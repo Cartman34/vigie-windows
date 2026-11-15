@@ -523,3 +523,26 @@ function Get-VendorName {
     } | Sort-Object Shouts, @{ Expression = 'Seen'; Descending = $true }, Length
     @($best)[0].Spelling
 }
+
+<#
+    THE MAKER'S NAME, WHEN THE MAKER SPELLS IT SEVERAL WAYS.
+
+    Windows Update hands out the provider of each driver, and the same company writes
+    itself as it pleases: "INTEL", "Intel Corporation" and "Intel(R) Corporation" were
+    three separate piles for twenty-one updates on 10/09, out of sixteen spellings for
+    twelve makers.
+
+    TWO STAGES, AND THE ORDER MATTERS. First a mechanical fold, which knows nothing and
+    cannot be wrong about a brand: upper case, decorations and punctuation dropped, then
+    the legal-form suffixes at the END of the name only -- "Corp" inside a name stays.
+    Only what survives that reaches the second stage, config/vendor-names.json, a written
+    table for the case no text processing will ever solve: two genuinely different names
+    for one maker (D118).
+
+    The label shown is never a manufactured string: either the table's name, or a spelling
+    actually seen -- mixed case preferred over shouting, then the most frequent.
+#>
+$script:VendorSuffixes = @('CORPORATION', 'CORP', 'INCORPORATED', 'INC', 'LIMITED', 'LTD',
+                           'COMPANY', 'CO', 'GMBH', 'AG', 'AB', 'SA', 'BV', 'NV', 'LLC', 'PLC',
+                           'TECHNOLOGY', 'TECHNOLOGIES', 'SEMICONDUCTOR', 'SEMICONDUCTORS',
+                           'SYSTEMS', 'ELECTRONICS', 'SOFTWARE')

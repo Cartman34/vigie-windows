@@ -11,7 +11,15 @@
    Measured on 18/09: levels 1 to 3 over 24 hours, 0.08 s for 43 events -- Get-WinEvent with a hashtable filter is
    evaluated by the log service itself, so the cost follows what is returned, not the size of the log. #>
 $backend = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-. (Join-Path $backend 'lib/common.ps1')
+# ONLY THE PIECES THIS PROBE USES (lib/pieces.ps1). The whole library costs 1 500 ms and 62 Mo in a
+# process whose job is one card -- and a probe is run INSIDE the worker, which has already paid for it once.
+# The list is what this file CALLS; pieces.ps1 adds what those pieces need in turn, read from their @uses:
+# headers, so it stays true without being maintained here. The files beside the pieces are always all taken:
+# a piece's own code may say Get-Label, and a $script: variable is read in the scope of the script running.
+. (Join-Path $backend 'lib/pieces.ps1')
+$vigieLib = Join-Path $backend 'lib'
+foreach ($piece in (Get-VigiePieceFiles -LibDir $vigieLib -Pieces @('contract', 'settings', 'watches'))) { . $piece }
+foreach ($sideFile in (Get-VigieSideFiles -LibDir $vigieLib)) { . $sideFile }
 
 # THE KNOWN KINDS, by source and identifier -- an identifier alone is ambiguous: 153 is a disk timeout for 'disk' and a
 # graphics driver error for 'nvlddmkm'. Each source and identifier was read on this computer before being named here.

@@ -219,3 +219,16 @@ function Get-State {
         units       = $unites
     }
 }
+
+$script:ThemeCatalog = @(
+    [pscustomobject]@{ id = 'windows-update'; label = 'Windows Update' }
+    [pscustomobject]@{ id = 'system';         label = 'Système' }
+    [pscustomobject]@{ id = 'accounts';       label = 'Comptes' }
+    [pscustomobject]@{ id = 'wsl';            label = 'WSL' }
+    [pscustomobject]@{ id = 'security';       label = 'Sécurité' }
+    [pscustomobject]@{ id = 'network';        label = 'Réseau' }
+    [pscustomobject]@{ id = 'tools';          label = 'Outils & paquets' }
+    [pscustomobject]@{ id = 'gaming';         label = 'Gaming' }
+    # Last in the list: it is a troubleshooting tool, off by default (D85).
+    [pscustomobject]@{ id = 'debug';          label = 'Débogage' }
+)

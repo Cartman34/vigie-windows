@@ -95,6 +95,78 @@ function Get-ProbeCacheStamp {
     return ''
 }
 
+# --- Aggregating the probes (logged) ----------------------------------------
+# How long a probe's cache stays valid, in seconds: short for what moves fast, long for what
+# is stable.
+# THE GAME MODE: WHILE A GAME RUNS, VIGIE STEPS BACK.
+#
+# Measured on 28/09, an ACOdyssey session of 77 minutes: 383 card recomputations, 1582 s of processing, 34 % of one
+# core without pause -- 400 s for the packages card alone (winget, choco, pip), 301 s for the gaming card, 213 s for
+# the network. The game stuttered, and Vigie had its share in it. Every request from the interface hands one stale
+# probe to a background task; with caches of five seconds, everything is always stale.
+#
+# During a game, the cards that speak of the game keep their pace; the others go to a quarter of an hour at least,
+# and the heavy ones to an hour. An explicit request (the card's refresh button) always goes through: the game mode
+# slows the background down, it forbids nothing.
+# THE CARDS THAT STILL WATCH THE GAME, each with the pace it keeps while playing. They are the only ones left
+# quick, so they would otherwise run far more often than before -- the opposite of the aim: the gaming card costs
+# 5.5 s per recomputation (244 times on 28/09, 22 minutes of processor for the day alone).
+$script:GameModeUseful = @{ 'gaming.probe.ps1' = 30; 'perf.probe.ps1' = 20; 'self.probe.ps1' = 120; 'vigie.probe.ps1' = 300 }
+
+$script:GameModeHeavy  = @('packages.probe.ps1', 'deployment.probe.ps1', 'lock.probe.ps1', 'pending.probe.ps1',
+                           'accounts.probe.ps1', 'history.probe.ps1', 'wsl.probe.ps1', 'os.probe.ps1')
+
+<#
+    WHAT A CARD COSTS DECIDES HOW LONG IT KEEPS.
+
+    Every request from the interface hands ONE stale probe to a background task. With a cache of five seconds, a
+    card is stale at almost every request, and the cheapness of the reading stops mattering: measured over the day
+    of 28/09, the packages card was recomputed 305 times for 1128 s of processing (3.7 s each, winget, choco, pip)
+    and the network card 171 times for 713 s. Nobody asked for winget five times a minute.
+
+    The durations below therefore follow the COST, not the wish: a card that takes seconds keeps for minutes. What
+    keeps the cards honest is elsewhere and untouched -- an action invalidates the cards it changes, the refresh
+    button forces a recomputation, and a sentinel recalculates its cards the moment its value moves (connection,
+    power, game). The storage card is the exception: while an analysis runs, it carries its progress, and a
+    progress shown once a minute is not a progress.
+#>
+$script:ProbeTtls = @{
+    # 15, not 8: the card costs 1.1 s per recomputation, and nobody reads the processor load eight times a minute.
+    'perf.probe.ps1'    = 15
+    # 60, not 15: the probe takes 4.2 s (connection test with timeouts), and the 'internet' sentinel recalculates
+    # this card the moment the connection moves.
+    'net.probe.ps1'     = 60
+    # 60, not 600: the card carries the memory of the virtual machine, which moves by gigabytes; the probe costs 0.1 s.
+    'wsl.probe.ps1'     = 60
+    # 60 at rest, 5 while a space analysis runs (Get-ProbeTtlNow): the card carries its progress (D60), and a
+    # progress refreshed once a minute is not a progress.
+    'disk.probe.ps1'    = 60
+    # 300, not 5: winget, choco and pip are questioned each time, 3.7 s per pass. An upgrade invalidates this card
+    # itself (result.invalidate), so nothing waits five minutes to be seen.
+    'packages.probe.ps1' = 300
+    # 60: the 'power' sentinel already recalculates this card whenever the current changes direction.
+    'power.probe.ps1'   = 60
+    'history.probe.ps1' = 120
+    'firewall.probe.ps1'= 120
+    'defender.probe.ps1'= 300
+    'vbs.probe.ps1'     = 300
+    'lock.probe.ps1'    = 600
+    'pending.probe.ps1' = 900
+    # ACCOUNTS CHANGE RARELY: creating a Windows account does not happen within the day. One
+    # hour, and the refresh button of that card for whoever has just created one.
+    'accounts.probe.ps1' = 3600
+    # THE DEPLOYMENT, on the other hand, MUST SEE A COMMIT ARRIVE -- and it is deferrable, so
+    # this short delay costs the request nothing: it leaves with the value already known.
+    'deployment.probe.ps1' = 60
+    'os.probe.ps1'      = 3600
+    # THE SYSTEM LOG: read in 0.08 s, and a serious error must show within the minute.
+    'events.probe.ps1'  = 60
+    # VIGIE'S OWN PROCESSES: a runaway must show within the minute, and the reading costs a few milliseconds.
+    'self.probe.ps1'    = 30
+    # 30, not 10: 5.5 s per recomputation on 28/09 -- the most expensive card of all, and the one a game keeps quick.
+    'gaming.probe.ps1'  = 30
+}
+
 $script:GameModeFloor  = 900      # the other cards: a quarter of an hour at least
 $script:GameModeHeavyTtl = 3600   # the heavy ones: one hour
 

@@ -1,7 +1,15 @@
 ﻿# @author Florent HAZARD <f.hazard@sowapps.com>
 <# A probe: WINDOWS (edition / activation / build / pending restart). READ ONLY, fast. Intent: say what this Windows is and whether it is waiting for a restart. Usage: run by the scheduler like any probe. #>
 $backend = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-. (Join-Path $backend 'lib/common.ps1')
+# ONLY THE PIECES THIS PROBE USES (lib/pieces.ps1). The whole library costs 1 500 ms and 62 Mo in a
+# process whose job is one card -- and a probe is run INSIDE the worker, which has already paid for it once.
+# The list is what this file CALLS; pieces.ps1 adds what those pieces need in turn, read from their @uses:
+# headers, so it stays true without being maintained here. The files beside the pieces are always all taken:
+# a piece's own code may say Get-Label, and a $script: variable is read in the scope of the script running.
+. (Join-Path $backend 'lib/pieces.ps1')
+$vigieLib = Join-Path $backend 'lib'
+foreach ($piece in (Get-VigiePieceFiles -LibDir $vigieLib -Pieces @('contract', 'updates'))) { . $piece }
+foreach ($sideFile in (Get-VigieSideFiles -LibDir $vigieLib)) { . $sideFile }
 $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
 $caption = if ($os) { $os.Caption.Trim() } else { 'inconnu' }
 $build   = if ($os) { "$($os.Version) ($($os.BuildNumber))" } else { '?' }
