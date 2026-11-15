@@ -37,8 +37,11 @@ try {
     # probe's error so the other cards still answer, and the computation then returns having written nothing.
     # FOR WHOM: a per-account measure is computed for ONE account, and its proof is that account's entry.
     $before = Get-ProbeCacheStamp -Backend $Backend -Probe $probe -Account $account
-    $null = $(if ($account) { Get-State -Backend $Backend -Only @($probe) -Account $account }
-                else        { Get-State -Backend $Backend -Only @($probe) })
+    # THE COMPUTATION, NOT THE PAGE. Asking Get-State for one probe also rebuilt the seventeen cards, their rights
+    # and their timings, for an answer this process throws away: 2 300 ms of assembly around a 609 ms probe,
+    # measured on 15/11. Invoke-ScheduledProbe does the computation and writes its cache entry, which is the only
+    # thing the proof below reads.
+    Invoke-ScheduledProbe -Backend $Backend -Probe $probe -Account $account
     $after = Get-ProbeCacheStamp -Backend $Backend -Probe $probe -Account $account
     if ("$after" -eq "$before") { throw "le calcul n'a rien ecrit (sonde en erreur ou introuvable)" }
     $entry.fails = 0

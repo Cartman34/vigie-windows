@@ -119,3 +119,41 @@ function Invoke-StaleProbes {
         if ($lock) { try { $lock.Dispose() } catch { } }
     }
 }
+
+<#
+    ONE SCHEDULED COMPUTATION, AND NOTHING ELSE AROUND IT.
+
+    The worker that runs a scheduled computation used to ask Get-State for it, naming the one probe. Get-State
+    recomputed that one probe -- and then built THE WHOLE PAGE: every card read from the cache, its pace, its
+    freshness, the operations holding it, the fix actions it offers and the rights of each of them, for seventeen
+    cards, then the per-card timing log. For an answer nobody reads: the worker's only proof is that the probe's
+    cache entry moved.
+
+    Measured in the server's journal on 15/11: `sonde perf.probe.ps1 recalculée (609 ms)` inside
+    `planifie : system/perf calcule en 2 921 ms`. Two seconds and three tenths of assembly per computation, around
+    a probe of six hundred milliseconds -- and a computation starts every thirty seconds, in a child process
+    competing for the processor with the server's own watch. That is what kept watch:disk at 6 s after its own
+    cost had fallen to 28 ms.
+
+    The probe file is filtered down to the one asked for BEFORE the stale list is built, so the delays of the
+    sixteen others are not even read. A probe AIMED AT is stale by definition -- Get-StaleProbes says so -- which
+    is why the targeted list is enough and no forcing is needed. The lock, the error card, the measure samples and
+    the journal line all stay where they were: this changes what is NOT done, not what is.
+#>
+function Invoke-ScheduledProbe {
+    param(
+        [Parameter(Mandatory)][string]$Backend,
+        [Parameter(Mandatory)][string]$Probe,
+        # Empty or absent means the anonymous entry, which is what a background computation writes under: the
+        # worker has no session, exactly as Get-State had none when it did this.
+        [string]$Account = ''
+    )
+    $cacheFile = Get-ProbeCacheFile -Backend $Backend
+    $cache = Get-ProbeCache -Path $cacheFile
+    $files = @(Get-ActiveProbeFiles -Backend $Backend | Where-Object { "$($_.Name)" -eq $Probe })
+    if (-not $files.Count) { throw ("sonde introuvable : " + $Probe) }
+    $stale = @(Get-StaleProbes -Backend $Backend -Cache $cache -ProbeFiles $files -Account $Account -Targeted @($Probe))
+    if (-not $stale.Count) { return }
+    Invoke-StaleProbes -Backend $Backend -Stale $stale -CacheFile $cacheFile -Cache $cache `
+                       -Account $Account -Origin 'background'
+}
