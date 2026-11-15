@@ -134,7 +134,9 @@ function Update-AccountTasks {
     if (-not $Accounts -or -not $Accounts.Count) { return @($Accounts) }
     $tasks = @()
     try {
-        $tasks = @(Get-ScheduledTask -ErrorAction Stop |
+        # THE ROOT FOLDER, THROUGH THE SCHEDULER'S INTERFACE: Vigie registers its tasks there and nowhere else, and
+        # the cmdlet cost 1 700 ms per call to walk the machine's 222 tasks before filtering (win-tasks.ps1).
+        $tasks = @(Get-TaskDetailsInFolder -Path ([string][char]92) -Like 'Vigie*' |
                     Where-Object { $_.TaskName -eq 'Vigie' -or $_.TaskName -like ($script:VigieTaskPrefix + '*') })
     } catch {
         # Without elevation Windows hides part of the tasks: we do not know, and we do not
@@ -303,7 +305,7 @@ function Get-ComputerAccountsFresh {
     } catch { }
 
     $tasks = @()
-    try { $tasks = @(Get-ScheduledTask -ErrorAction Stop | Where-Object { $_.TaskName -eq 'Vigie' -or $_.TaskName -like ($script:VigieTaskPrefix + '*') }) } catch { }
+    try { $tasks = @(Get-TaskDetailsInFolder -Path ([string][char]92) -Like 'Vigie*' | Where-Object { $_.TaskName -eq 'Vigie' -or $_.TaskName -like ($script:VigieTaskPrefix + '*') }) } catch { }
     $Accounts = @()
     try { $Accounts = @(Get-LocalUser -ErrorAction Stop | Where-Object { $_.Enabled }) } catch { }
     @(foreach ($c in $Accounts) {

@@ -26,10 +26,9 @@
 #>
 $script:TaskStateNames = @{ 0 = 'Unknown'; 1 = 'Disabled'; 2 = 'Queued'; 3 = 'Ready'; 4 = 'Running' }
 
-function Get-TasksInFolder {
-    param([Parameter(Mandatory)][string]$Path)
-    $out = @()
-    # THE SERVICE, ONCE. Only ITS failure is a reason to fall back: a FOLDER that refuses is an answer, not a breakdown.
+# THE SERVICE, ONCE PER PROCESS. Only ITS failure is a reason to fall back on the cmdlet: a FOLDER that refuses is an
+# answer, not a breakdown.
+function Get-TaskSchedulerService {
     if (-not $script:TaskService) {
         try {
             $svc = New-Object -ComObject Schedule.Service
@@ -37,6 +36,13 @@ function Get-TasksInFolder {
             $script:TaskService = $svc
         } catch { $script:TaskService = $null }
     }
+    return $script:TaskService
+}
+
+function Get-TasksInFolder {
+    param([Parameter(Mandatory)][string]$Path)
+    $out = @()
+    $null = Get-TaskSchedulerService
     if ($script:TaskService) {
         try {
             $folder = $script:TaskService.GetFolder($Path.TrimEnd([char]92))
@@ -60,6 +66,91 @@ function Get-TasksInFolder {
             $out += [pscustomobject]@{ path = "$($t.TaskPath)"; name = "$($t.TaskName)"; state = "$($t.State)" }
         }
     } catch { }
+    return $out
+}
+
+<#
+    A TASK'S PRINCIPAL IS A SID HERE AND A NAME THERE.
+
+    The scheduler's interface returns what was REGISTERED: a task registered by SID gives a SID, where
+    Get-ScheduledTask always shows "MACHINE\account". Everything that reads a principal here compares ACCOUNT NAMES,
+    so the SID is translated. One that cannot be translated is returned as it stands: an unreadable principal is not a
+    reason to lose the task.
+#>
+function Resolve-TaskPrincipalName {
+    param([string]$UserId)
+    if (-not $UserId -or "$UserId" -notlike 'S-1-*') { return $UserId }
+    try {
+        return (New-Object System.Security.Principal.SecurityIdentifier("$UserId")).Translate(
+                   [System.Security.Principal.NTAccount]).Value
+    } catch { return $UserId }
+}
+
+<#
+    THE SAME FOLDER, WITH WHAT EACH TASK IS MADE OF -- AND STILL NOT THROUGH THE CMDLET.
+
+    Get-ScheduledTask costs 1 700 ms WHATEVER is asked of it: by exact name, by -TaskPath, even for a task that does
+    not exist (measured on 15/11, 222 tasks on this machine). It walks the tree first and filters afterwards. The
+    accounts' inventory called it at EVERY reading, so every watch task that reads a mark paid it -- watch:disk spent
+    9 s of its 5 s ceiling deciding to do nothing at all.
+
+    The scheduler's interface opens the folder and hands over, with the task, its definition as XML and its last run:
+    43 ms for the seventeen tasks of the root folder, against 1 700, for the same names, states and figures.
+
+    The objects are shaped LIKE THE CMDLET'S for the fields Vigie reads -- TaskName, State as a word,
+    Principal.UserId, Actions[0].Execute and .Arguments -- so the readers of task-ailment.ps1 take either without
+    knowing which. LastRunTime and LastTaskResult travel WITH them: through the cmdlet those two needed a second call,
+    Get-ScheduledTaskInfo, costing as much again.
+
+    -Like spares the XML of the tasks nobody asked about; the caller filters precisely afterwards.
+#>
+function Get-TaskDetailsInFolder {
+    param([Parameter(Mandatory)][string]$Path, [string]$Like)
+    $out = @()
+    $svc = Get-TaskSchedulerService
+    if (-not $svc) {
+        # NO SERVICE AT ALL: the cmdlet, slow but present. Its objects already carry every field above except the last
+        # run, which its readers then fetch for themselves -- which is what they did before this function existed.
+        try {
+            foreach ($t in (Get-ScheduledTask -TaskPath $Path -ErrorAction Ignore)) {
+                if ($Like -and "$($t.TaskName)" -notlike $Like) { continue }
+                $out += $t
+            }
+        } catch { }
+        return $out
+    }
+    $folder = $null
+    try { $folder = $svc.GetFolder($Path.TrimEnd([char]92)) } catch { return $out }
+    foreach ($task in $folder.GetTasks(1)) {
+        $name = "$($task.Name)"
+        if ($Like -and $name -notlike $Like) { continue }
+        $x = $null
+        try { $x = [xml]$task.Xml } catch { continue }
+        $actions = @()
+        foreach ($exec in @($x.Task.Actions.Exec)) {
+            if (-not $exec) { continue }
+            $actions += [pscustomobject]@{ Execute = "$($exec.Command)"; Arguments = "$($exec.Arguments)" }
+        }
+        $state = $script:TaskStateNames[[int]$task.State]
+        if (-not $state) { $state = "$($task.State)" }
+        # THE RESULT CODE IS SIGNED HERE AND UNSIGNED THERE. The interface returns a signed 32-bit integer, so
+        # 0x800710E0 arrives as -2 147 020 576 where Get-ScheduledTaskInfo says 2 147 946 720 -- verified on the same
+        # task, 15/11. Its readers compare it to the codes Windows documents, which are unsigned: it is brought back
+        # to that form here, once, rather than in each of them.
+        $code = [long]$task.LastTaskResult
+        if ($code -lt 0) { $code += 4294967296 }
+        $out += [pscustomobject]@{
+            TaskName       = $name
+            TaskPath       = $Path
+            State          = $state
+            Principal      = [pscustomobject]@{
+                                 UserId = (Resolve-TaskPrincipalName -UserId "$($x.Task.Principals.Principal.UserId)")
+                             }
+            Actions        = $actions
+            LastRunTime    = $task.LastRunTime
+            LastTaskResult = $code
+        }
+    }
     return $out
 }
 

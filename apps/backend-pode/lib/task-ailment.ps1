@@ -121,7 +121,11 @@ function Get-VigieTaskHistoryAilment {
     # where Vigie had never started once -- seen on Famille on 28/08: the task present, the
     # session open, and no log anywhere.
     $info = $null
-    try { $info = $Task | Get-ScheduledTaskInfo -ErrorAction Stop } catch { }
+    # THE TWO FIGURES MAY ALREADY BE IN HAND. A task read through the scheduler's interface carries its last run and
+    # its result code (win-tasks.ps1); the cmdlet's object does not, and Get-ScheduledTaskInfo costs as much as the
+    # reading itself. Whoever brings them is believed.
+    if ($Task.PSObject.Properties['LastTaskResult']) { $info = $Task }
+    else { try { $info = $Task | Get-ScheduledTaskInfo -ErrorAction Stop } catch { } }
     if ($info) {
         # UNSIGNED, AND THAT IS THE WHOLE PROBLEM. Windows returns an HRESULT on 32 unsigned
         # bits: 0x800710E0 is 2 147 946 720, beyond Int32. The cast threw, and the whole
