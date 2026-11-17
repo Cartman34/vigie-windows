@@ -23,6 +23,11 @@
         # The power supply of a laptop: what tells a normal charge from a charger that is not keeping up.
         ChargeSlowW   = 10   # the charging power (W) below which the charge is judged too slow
         BatteryLowPct = 20   # the remaining charge (%) below which the battery is reported as low
+        # NOBODY LOOKING: after this long with no panel reading a card, the computations that only serve a card
+        # take their relaxed pace (absent.mode.ps1). It stops nothing -- a computation keeps a pace whatever
+        # happens (D124) -- it only stops paying for a freshness nobody reads. 0 switches the mode off and
+        # everything goes back to its ordinary pace, which is the way out if a card is ever found too old.
+        PanelAbsentMinutes = 10
         # A FACT FROM THE LOG STOPS BEING HIGHLIGHTED (D127). Past this delay it stays in the detail, findable, but
         # carries the card's status no longer -- a blue screen included. What is CONFIRMED to be still happening
         # carries it whatever its age, and what the measure DENIES never carries it. 0 declasses nothing.
@@ -45,6 +50,8 @@
            Help = 'Branché au secteur et batterie loin d''être pleine : en dessous de cette puissance de charge, Vigie signale un chargeur sous-dimensionné.' }
         @{ Key = 'BatteryLowPct'; Label = 'Seuil de batterie basse'; Type = 'int'; Unit = '%'; Min = 5; Max = 50; Step = 5
            Help = 'Sur batterie, en dessous de cette charge restante, la carte Alimentation passe en avertissement.' }
+        @{ Key = 'PanelAbsentMinutes'; Label = 'Ralentir quand personne ne regarde, après'; Type = 'int'; Unit = 'min'; Min = 0; Max = 120; Step = 5
+           Help = 'Sans panneau ouvert depuis ce délai, les calculs qui ne servent qu''une carte passent à leur rythme ralenti. Vigie continue de relever et d''alerter : seule la fraîcheur des cartes se détend, et un panneau rouvert remet tout à son rythme. 0 éteint.' }
     )
 
     # NOTIFICATIONS emitted by this module (D54): a named event, not a card's name. It is the flip of the field
@@ -54,8 +61,13 @@
     # keeping up: three facts the card must state WITHOUT waiting to be refreshed. One WMI reading every thirty
     # seconds.
     # MODES (D124): this one has its own reading -- 250 ms of processor load -- because no sentinel measures it.
+    # THE ORDER MATTERS: Get-RefreshInterval takes the first ACTIVE mode that declares an interval, and a module's
+    # modes are read in the order written here. `calm` comes first, so a computation reserved for a quiet machine
+    # keeps its own say; `absent` comes last. The `game` mode of the gaming module is read before both -- a game is
+    # never the moment to relax a pace.
     Modes = @(
         @{ Key = 'calm'; Label = 'Machine au calme'; Script = 'calm.mode.ps1'; Off = @('non', 'inconnu') }
+        @{ Key = 'absent'; Label = 'Personne ne regarde'; Script = 'absent.mode.ps1'; Off = @('non', 'inconnu') }
     )
 
     # SCHEDULED COMPUTATIONS (D124). Measured 29/09: one pass of this probe costs 1 385 ms.

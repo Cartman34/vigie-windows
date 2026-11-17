@@ -60,6 +60,7 @@
 . "$PSScriptRoot/notifications.ps1" # notifications
 . "$PSScriptRoot/accounts.ps1"      # accounts
 . "$PSScriptRoot/sessions.ps1"      # sessions
+. "$PSScriptRoot/panel.ps1"         # when did someone last look at a card
 . "$PSScriptRoot/rights.ps1"        # rights
 . "$PSScriptRoot/settings.ps1"      # settings
 . "$PSScriptRoot/stage.ps1"         # stage

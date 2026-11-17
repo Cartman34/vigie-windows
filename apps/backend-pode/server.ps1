@@ -171,6 +171,10 @@ Add-PodeRoute -Method Get -Path "$base/health" -ScriptBlock {
 }
 Add-PodeRoute -Method Get -Path "$base/state" -ScriptBlock {
     . "$env:VIGIE_BACKEND/lib/common.ps1"
+    # SOMEONE IS LOOKING: the one door that says so. /health is polled every fifteen seconds by the panel and every
+    # eight by the client app, so it never goes quiet and proves nothing. The write is throttled to twice a minute
+    # inside Set-PanelSeen.
+    Set-PanelSeen -Backend $env:VIGIE_BACKEND
     # fresh=1: RECOMPUTE the probes instead of serving the cache. This is what the interface's refresh button asks
     # for, as opposed to loading the page, which must display quickly and makes do with the cache.
     $fresh = ("" + $WebEvent.Query['fresh']) -in @('1','true')
@@ -180,6 +184,8 @@ Add-PodeRoute -Method Get -Path "$base/state" -ScriptBlock {
 }
 Add-PodeRoute -Method Get -Path "$base/modules/:id" -ScriptBlock {
     . "$env:VIGIE_BACKEND/lib/common.ps1"
+    # ONE CARD ASKED FOR IS SOMEONE LOOKING, exactly like the whole panel.
+    Set-PanelSeen -Backend $env:VIGIE_BACKEND
     $id = $WebEvent.Parameters['id']
     # fresh=1: THIS card's refresh button. We recompute its probes and WAIT for the result (75 s at most, under the
     # client's timeout); without that flag, loading the page and following a background task make do with the
