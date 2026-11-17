@@ -177,28 +177,32 @@ function Invoke-PortWatch {
         try { $null = Update-StateJson -Path $statePath -Set @{ heldAt = 0 } } catch { }
     }
 
-    # NOTHING TO SAY: the reserve is idle and Windows has not complained. We read, we keep nothing.
-    if (-not $afterComplaint -and ($percent -ge 100 -or $worst -lt $percent)) { return $null }
-
     <#
-        AND HERE, WHAT THE CHEAP GAUGE CANNOT SAY -- read, not taken.
+        WHAT THE CHEAP GAUGE CANNOT SAY -- read, not taken, and READ BEFORE DECIDING.
 
         The gauge above comes from GetExtendedTcpTable, which lists the CONNECTIONS. A socket merely BOUND to a port
         -- bind() called, neither listening nor connected -- holds that port and appears in none of those tables.
         Measured on 30/09: 128 counted against 381 distinct ephemeral ports really held, 335 of them bound; on
-        16/11, 242 against 1 681, 1 583 of them bound. The difference is not noise, it is the whole phenomenon:
-        WSL's network host alone held 1 516 bound ports the gauge could not see, while the card announced 1 %.
+        17/11, 241 against 2 157, 1 931 of them bound. The difference is not noise, it is the whole phenomenon:
+        WSL's network host alone held 1 963 bound ports the gauge could not see, while the card announced 1 %.
 
-        That reading costs seven seconds, so this pass no longer takes it: Update-PortHoldings owns it, at its own
-        pace, and what is written here is what it last found, with the moment it found it.
+        AND THAT IS WHY THE THRESHOLD CANNOT BE DECIDED ON THE GAUGE. It was: a reserve 13 % held read as 1 %, so a
+        bind() leak -- the only shape the exhaustions on this computer have ever taken -- could never reach 50 %
+        and the watch would have kept nothing right up to the failure. The only thing that ever made it write was
+        Windows's own complaint, which arrives when it is already too late. The held count decides too, from now on.
+
+        It costs nothing to read here: Update-PortHoldings owns the slow reading, at its own pace, and this is the
+        value it last found, with the moment it found it.
     #>
     $boundTop = @()
     $distinct = 0
     $heldAt = $null
+    $heldPct = 0
     $held = Get-PortHoldings -Backend $Backend
     if ($held) {
         $distinct = [int]$held.Held
         $heldAt = $held.At
+        if ([int]$ranges.tcp.Count -gt 0) { $heldPct = [int][math]::Round(100.0 * $distinct / [int]$ranges.tcp.Count) }
         foreach ($o in @($held.ByProcess | Select-Object -First 5)) {
             $pn = "$((Get-Process -Id $o.ProcessId -ErrorAction SilentlyContinue).ProcessName)"
             if (-not $pn) { $pn = "pid $($o.ProcessId)" }
@@ -206,7 +210,15 @@ function Invoke-PortWatch {
         }
     }
 
-    $point = [ordered]@{ t = $nowUtc.ToString('o'); v = $worst; why = $(if ($afterComplaint) { 'plainte' } else { 'seuil' }) }
+    # NOTHING TO SAY: the reserve is idle, nothing holds a heap of it, and Windows has not complained. We read, we
+    # keep nothing -- at 1 % occupancy a line every thirty seconds teaches no one anything.
+    $overThreshold = ($percent -lt 100 -and ($worst -ge $percent -or $heldPct -ge $percent))
+    if (-not $afterComplaint -and -not $overThreshold) { return $null }
+
+    # WHY IT WAS KEPT, in the point itself: a series whose lines do not say what triggered them cannot be read
+    # back. 'tenus' is the one the gauge was blind to.
+    $why = if ($afterComplaint) { 'plainte' } elseif ($worst -ge $percent) { 'seuil' } else { 'tenus' }
+    $point = [ordered]@{ t = $nowUtc.ToString('o'); v = $worst; why = $why }
     if ($distinct) {
         $point.held = $distinct
         $point.holders = $boundTop
@@ -228,5 +240,5 @@ function Invoke-PortWatch {
         $point[$proto] = @{ used = [int]$usage[$proto].Used; limit = [int]$usage[$proto].Limit; top = $holders }
     }
     try { $null = Write-HistoryPoint -Backend $Backend -MeasureId 'net.ports' -Point ([pscustomobject]$point) } catch { }
-    return [pscustomobject]@{ Percent = $worst; AfterComplaint = $afterComplaint }
+    return [pscustomobject]@{ Percent = $worst; HeldPercent = $heldPct; AfterComplaint = $afterComplaint }
 }

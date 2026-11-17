@@ -13,6 +13,9 @@
         LatencyErrorMs = 200   # beyond this: a painful latency (error)
         # THE PORT WATCH: reading costs 2,8 ms, so it happens at every pass; WRITING is what is rationed. Nothing is
         # kept while the reserve is idle -- at 1 % occupancy a line every thirty seconds teaches no one anything.
+        # Compared against the HIGHER of the two readings: the connections (the cheap gauge) and the ports really
+        # held, bound sockets included. On the gauge alone a bind() leak never reached any threshold -- 13 % held
+        # read as 1 % on 17/11 -- and the only thing that ever made the watch write was Windows's own complaint.
         PortWatchPercent = 50   # written as soon as the occupancy reaches this share
         PortWatchAfterMinutes = 15   # and during this delay after a complaint from Windows (Tcpip 4231/4266)
         # ONE PROCESS HOLDING A HEAP OF PORTS. Measured on this computer: WSL's network host held 244 ephemeral ports
@@ -35,7 +38,7 @@
         @{ Key = 'LatencyErrorMs'; Label = 'Latence pénible dès'; Type = 'int'; Unit = 'ms'; Min = 100; Max = 1000; Step = 25
            Help = 'Au-delà de ce délai, la latence passe en erreur : jeu en ligne et visio pénibles.' }
         @{ Key = 'PortWatchPercent'; Label = 'Noter les ports dès'; Type = 'int'; Unit = '%'; Min = 10; Max = 100; Step = 5
-           Help = 'Au-delà de cette part des ports réseau temporaires occupés, Vigie note l''occupation et les processus qui en tiennent le plus. 100 ne note plus rien hors incident.' }
+           Help = 'Au-delà de cette part des ports réseau temporaires occupés, Vigie note l''occupation et les processus qui en tiennent le plus. La part retenue est la plus forte des deux : les connexions, et les ports réellement tenus — une fuite prend des ports sans connexion, et n''apparaît que dans la seconde. 100 ne note plus rien hors incident.' }
         @{ Key = 'PortHogPorts'; Label = 'Signaler un processus dès'; Type = 'int'; Unit = 'ports'; Min = 100; Max = 8000; Step = 100
            Help = 'Au-delà de ce nombre de ports réseau temporaires tenus par un seul processus, la carte Réseau le nomme. Un processus ordinaire en tient dix à soixante ; au-delà de quelques milliers, toutes les connexions de l''ordinateur ralentissent.' }
         @{ Key = 'PortHoldingsMinutes'; Label = 'Chercher un accapareur toutes les'; Type = 'int'; Unit = 'min'; Min = 0; Max = 240; Step = 5
