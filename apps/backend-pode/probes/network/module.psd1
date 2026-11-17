@@ -83,7 +83,12 @@
     # SCHEDULED COMPUTATIONS (D124/D125): the server computes this card by itself, so that nothing is ever computed
     # while someone waits. The interval follows what one pass costs, measured, not what one would wish.
     Refresh = @(
+        # 3 127 ms the pass, read on the server on 17/11 -- it was 15 621 until the slow port reading left this
+        # probe. The five minutes are kept: a sentinel already watches the connection every sixty seconds and
+        # recomputes this card when it drops, so what is left here is the detail. net.latency is sampled at
+        # whatever pace this probe runs (IntervalMinutes = 0), so the relaxed pace thins that series to fifteen
+        # minutes -- which is the point: nobody is reading it.
         @{ Key = 'net'; Probe = 'net.probe.ps1'; Cards = @('net')
-           Seconds = @{ default = 300 }; MaxSeconds = 60 }
+           Seconds = @{ default = 300; absent = 900 }; MaxSeconds = 60 }
     )
 }

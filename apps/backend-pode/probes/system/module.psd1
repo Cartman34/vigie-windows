@@ -73,17 +73,41 @@
     # SCHEDULED COMPUTATIONS (D124). Measured 29/09: one pass of this probe costs 1 385 ms.
     # During a game this card says whether the machine is at its ceiling; outside one, five minutes
     # are enough to keep the memory and processor history alive with no session open.
+    <#
+        THE PACE OF A COMPUTATION FOLLOWS WHAT CONSUMES IT, and nothing else.
+
+        Measured on this computer on 17/11, medians read in the server's own journal: these computations were
+        running from five to twelve times faster than anything reading them, day and night, panel open or closed.
+        Together they cost 149 minutes of machine a day, of which 92 for the single card that watches Vigie
+        itself -- 7 678 ms every two minutes for a measurement sampled every ten.
+
+        TWO RULES SETTLE EVERY FIGURE BELOW:
+          - `default` is the pace the slowest consumer needs: the measurement the card feeds, or the eye reading
+            it when it feeds none;
+          - `absent` is the pace when no panel has read a card for ten minutes (absent.mode.ps1), and it NEVER
+            starves a declared measurement: where a card feeds one, the relaxed pace stays just under that
+            measurement's interval, so no sample is ever skipped.
+    #>
     Refresh = @(
+        # 402 ms, and the one card anybody watches live: the minute is kept. Its measurements are sampled every
+        # five minutes, so the relaxed pace stays under that -- four minutes -- and no sample is skipped.
         @{ Key = 'perf'; Probe = 'perf.probe.ps1'; Cards = @('perf')
-           Seconds = @{ default = 60; game = 30 }; MaxSeconds = 60 }
+           Seconds = @{ default = 60; game = 30; absent = 240 }; MaxSeconds = 60 }
+        # 683 ms for a measurement sampled every THIRTY minutes (disk.free): five passes out of six fed nothing
+        # but the screen. The watch over a falling disk is a separate task and runs at every pass whatever is set
+        # here, so nothing is lost on the alert side.
         @{ Key = 'disk'; Probe = 'disk.probe.ps1'; Cards = @('storage')
-           Seconds = @{ default = 300 }; MaxSeconds = 120 }
+           Seconds = @{ default = 900; absent = 1500 }; MaxSeconds = 120 }
+        # 639 ms, no measurement: it reads facts out of the Windows journal, and a fact already happened. Ten
+        # minutes to see it appear is ten minutes.
         @{ Key = 'events'; Probe = 'events.probe.ps1'; Cards = @('events')
-           Seconds = @{ default = 300 }; MaxSeconds = 60 }
+           Seconds = @{ default = 600; absent = 1800 }; MaxSeconds = 60 }
         @{ Key = 'os'; Probe = 'os.probe.ps1'; Cards = @('os')
            Seconds = @{ default = 3600 }; MaxSeconds = 60 }
+        # 284 ms, no measurement -- and above all a SENTINEL already watches the direction of the current every
+        # thirty seconds and recomputes this card when it changes (D54). What is left here is the slow drift.
         @{ Key = 'power'; Probe = 'power.probe.ps1'; Cards = @('power')
-           Seconds = @{ default = 300 }; MaxSeconds = 60 }
+           Seconds = @{ default = 900; absent = 1800 }; MaxSeconds = 60 }
     )
 
     Sentinels = @(

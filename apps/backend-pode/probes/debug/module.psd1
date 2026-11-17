@@ -49,10 +49,31 @@
 
     # SCHEDULED COMPUTATIONS (D124/D125): the server computes this card by itself, so that nothing is ever computed
     # while someone waits. The interval follows what one pass costs, measured, not what one would wish.
+    <#
+        THE PACE OF A COMPUTATION FOLLOWS WHAT CONSUMES IT, and nothing else.
+
+        Measured on this computer on 17/11, medians read in the server's own journal: these computations were
+        running from five to twelve times faster than anything reading them, day and night, panel open or closed.
+        Together they cost 149 minutes of machine a day, of which 92 for the single card that watches Vigie
+        itself -- 7 678 ms every two minutes for a measurement sampled every ten.
+
+        TWO RULES SETTLE EVERY FIGURE BELOW:
+          - `default` is the pace the slowest consumer needs: the measurement the card feeds, or the eye reading
+            it when it feeds none;
+          - `absent` is the pace when no panel has read a card for ten minutes (absent.mode.ps1), and it NEVER
+            starves a declared measurement: where a card feeds one, the relaxed pace stays just under that
+            measurement's interval, so no sample is ever skipped.
+    #>
     Refresh = @(
+        # 7 678 ms the pass, and it was taken every two minutes: 92 minutes of machine a day, the heaviest line of
+        # the whole scheduler. Its measurement, vigie.memory, is sampled every ten minutes -- so five passes out of
+        # six fed nothing but the screen. The relaxed pace stays under those ten minutes so the series holds.
         @{ Key = 'self'; Probe = 'self.probe.ps1'; Cards = @('vigie-self')
-           Seconds = @{ default = 120; game = 120 }; MaxSeconds = 60 }
+           Seconds = @{ default = 300; game = 300; absent = 540 }; MaxSeconds = 60 }
+        # 1 085 ms, and it feeds no measurement at all: a start-up task aiming at a vanished interpreter, a
+        # dependency installed for one account, an installation behind on commits. None of that moves except at a
+        # deployment or an installation, and this module is born switched off (D85).
         @{ Key = 'vigie'; Probe = 'vigie.probe.ps1'; Cards = @('vigie-debug')
-           Seconds = @{ default = 300 }; MaxSeconds = 60 }
+           Seconds = @{ default = 1800; absent = 3600 }; MaxSeconds = 60 }
     )
 }

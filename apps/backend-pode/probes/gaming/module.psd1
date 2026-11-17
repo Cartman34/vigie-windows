@@ -68,8 +68,12 @@
     # Measured 29/09: one pass of this probe costs 3 262 ms, that is 10,9 % of one core at 30 s.
     # Outside a game ten minutes are plenty -- nobody is playing.
     Refresh = @(
+        # 7 933 ms the pass, the second heaviest of the scheduler. Its three measurements are sampled every
+        # minute and only matter during a game, where the pace is thirty seconds; outside one they are starved by
+        # design. So the relaxed pace costs nothing, and the `game` mode is read before `absent` -- a game is
+        # never the moment to relax a pace.
         @{ Key = 'gaming'; Probe = 'gaming.probe.ps1'; Cards = @('gaming')
-           Seconds = @{ default = 600; game = 30 }; MaxSeconds = 60 }
+           Seconds = @{ default = 600; game = 30; absent = 1800 }; MaxSeconds = 60 }
     )
 
     # NOTIFICATIONS emitted by this module (D54): a named event, not a card's name. It is the flip of the field
