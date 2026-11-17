@@ -18,7 +18,7 @@ $backend = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 # a piece's own code may say Get-Label, and a $script: variable is read in the scope of the script running.
 . (Join-Path $backend 'lib/pieces.ps1')
 $vigieLib = Join-Path $backend 'lib'
-foreach ($piece in (Get-VigiePieceFiles -LibDir $vigieLib -Pieces @('contract', 'format', 'settings', 'store', 'var', 'watches'))) { . $piece }
+foreach ($piece in (Get-VigiePieceFiles -LibDir $vigieLib -Pieces @('contract', 'format', 'ports', 'settings', 'store', 'var', 'watches'))) { . $piece }
 foreach ($sideFile in (Get-VigieSideFiles -LibDir $vigieLib)) { . $sideFile }
 
 function Test-InternetActive {
@@ -569,15 +569,17 @@ if ($ranges -and $ranges.tcp -and $ranges.udp) {
         never giving one back. On 14/09 it held 10 426: every port lookup went from 2 ms to 26 seconds, and an
         update of Vigie from 98 to 225 seconds. The card, meanwhile, read 1 %.
 
-        The complete reading costs 1,5 s, fifty times the gauge. It is taken HERE, on a card recomputed every five
-        minutes, and only to answer the one question the gauge cannot ask: is a single process holding a heap?
+        That reading is NOT TAKEN HERE any more. It costs 7,6 s measured on 16/11 -- 1,5 s when it was put here on
+        01/10, and the price follows the number of rows -- which took this card to 13 s, 288 times a day. The port
+        watch owns it now (Update-PortHoldings), takes it rarely and brings it forward on Windows's complaint; this
+        card reads what it found, and says when.
     #>
     $hogFloor = 500
     try { $hogFloor = [int](Get-ModuleSetting -Unit 'network' -Key 'PortHogPorts' -Backend $backend) } catch { }
     $hog = $null
     if ($hogFloor -gt 0) {
         try {
-            $held = Get-HeldEphemeralPorts -Start ([int]$ranges.tcp.Start)
+            $held = Get-PortHoldings -Backend $backend
             if ($held) {
                 # PID 0 IS NOT A HOARDER: those are the closing connections (TIME_WAIT), owned by nobody, which
                 # free themselves within minutes. Naming it would send someone hunting a culprit that does not exist.
@@ -598,7 +600,8 @@ if ($ranges -and $ranges.tcp -and $ranges.udp) {
                     if (-not $isWsl -and $hogName -match '(?i)wsl|vmmem') { $isWsl = $true }
                     $hog = [pscustomobject]@{ Name = $(if ($isWsl) { 'WSL (hôte réseau)' } else { $hogName })
                                               ProcessId = [int]$o.ProcessId; Count = [int]$o.Count
-                                              Held = [int]$held.Held; States = "$($o.States)"; IsWsl = $isWsl }
+                                              Held = [int]$held.Held; States = "$($o.States)"; IsWsl = $isWsl
+                                              At = $held.At }
                 }
             }
         } catch { }
@@ -609,6 +612,14 @@ if ($ranges -and $ranges.tcp -and $ranges.udp) {
         if ($portsStatus -eq 'ok') { $portsStatus = 'warn' }
         $portsReason = $hog.Name + ' (PID ' + $hog.ProcessId + ') tient ' + $hog.Count.ToString('N0', $hogCulture) +
                        ' ports temporaires sur les ' + $hog.Held.ToString('N0', $hogCulture) + ' occupés — ' + $hog.States
+        # THE AGE OF THE READING, BECAUSE IT IS NO LONGER OF THIS SECOND. It costs seven seconds and is taken
+        # rarely: a figure without its moment would read as the state of right now, and would send someone hunting
+        # a process that has already gone.
+        if ($hog.At) {
+            $hogAgeMin = [int]([datetime]::UtcNow - $hog.At).TotalMinutes
+            $hogWhen = $(if ($hogAgeMin -lt 1) { "à l'instant" } else { 'il y a ' + $hogAgeMin + ' min' })
+            $portsReason = $portsReason + ' (relevé ' + $hogWhen + ')'
+        }
         $portsGuide = "Un seul processus tient $($hog.Count.ToString('N0', $hogCulture)) ports réseau temporaires. Un processus ordinaire en tient dix à soixante." +
                       [Environment]::NewLine + [Environment]::NewLine +
                       "Ces prises-là n'apparaissent pas dans le compte ci-dessus, qui ne voit que les connexions : un port pris sans connexion est invisible à cette mesure, et c'est la forme que prend une fuite." +

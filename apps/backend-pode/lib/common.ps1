@@ -65,6 +65,7 @@
 . "$PSScriptRoot/audit.ps1"         # audit
 . "$PSScriptRoot/elevation.ps1"     # elevation
 . "$PSScriptRoot/residents.ps1"     # residents
+. "$PSScriptRoot/ports.ps1"         # the ephemeral ports: the range, the occupancy, and who holds them
 . "$PSScriptRoot/watch-engine.ps1"  # watch-engine
 . "$PSScriptRoot/watches.ps1"       # watches
 . "$PSScriptRoot/tasks.ps1"         # tasks

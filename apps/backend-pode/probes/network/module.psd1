@@ -20,6 +20,13 @@
         # lookup from 2 ms to 26 seconds and stretched an update of Vigie from 98 to 225 seconds. A normal process
         # holds ten to sixty. Below this count, nothing is said.
         PortHogPorts = 500
+        # THE PACE OF THE READING THAT NAMES HIM. It is the only one that sees a port taken by bind() without a
+        # connection -- no native table does -- and it is the only slow reading left in the project: 1,5 s measured
+        # on 30/09, 7,6 s on 16/11, because its price follows the number of rows. Taken every five minutes by the
+        # network card it cost some thirty-six minutes of machine a day. A hoard builds over hours, so half an hour
+        # is close enough, and Windows's own complaint brings the reading forward whatever this says. 0 stops it,
+        # and the card then falls back on the gauge alone.
+        PortHoldingsMinutes = 30
     }
 
     Parameters = @(
@@ -31,6 +38,8 @@
            Help = 'Au-delà de cette part des ports réseau temporaires occupés, Vigie note l''occupation et les processus qui en tiennent le plus. 100 ne note plus rien hors incident.' }
         @{ Key = 'PortHogPorts'; Label = 'Signaler un processus dès'; Type = 'int'; Unit = 'ports'; Min = 100; Max = 8000; Step = 100
            Help = 'Au-delà de ce nombre de ports réseau temporaires tenus par un seul processus, la carte Réseau le nomme. Un processus ordinaire en tient dix à soixante ; au-delà de quelques milliers, toutes les connexions de l''ordinateur ralentissent.' }
+        @{ Key = 'PortHoldingsMinutes'; Label = 'Chercher un accapareur toutes les'; Type = 'int'; Unit = 'min'; Min = 0; Max = 240; Step = 5
+           Help = 'Rythme du seul relevé lent de Vigie : celui qui voit les ports pris sans connexion, et donc les fuites. Il coûte quelques secondes et s''accélère seul après une plainte de Windows. 0 l''arrête, et la carte Réseau ne nomme plus personne.' }
         @{ Key = 'PortWatchAfterMinutes'; Label = 'Noter les ports après une plainte pendant'; Type = 'int'; Unit = 'min'; Min = 0; Max = 120; Step = 5
            Help = 'Après un événement « Ports réseau épuisés » de Windows, Vigie note l''occupation à chaque passage pendant ce délai, quel que soit le seuil. 0 désactive.' }
     )
