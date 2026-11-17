@@ -64,6 +64,9 @@ $script:RessourcesParAction = @{
     'toggle-hvci'          = @('securite')
     'accounts-refresh'     = @('comptes')
     'diag-account-logs'    = @('comptes')
+    # IT WRITES THE SERVER'S OWN SETTINGS, so it takes the machine: two of them at once would fight over the
+    # same file, and the switch would end up in a state neither of them asked for.
+    'diag-stage-timing'    = @('machine')
 }
 
 # What an action takes up. By default: NOTHING -- an undeclared action is assumed harmless

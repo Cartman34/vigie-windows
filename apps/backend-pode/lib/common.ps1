@@ -27,6 +27,7 @@
 . "$PSScriptRoot/probe-file.ps1"    # probe-file
 . "$PSScriptRoot/requester.ps1"     # requester
 . "$PSScriptRoot/log.ps1"           # writing down what happened, in one shape
+. "$PSScriptRoot/timing.ps1"        # where a computation spends its time, when it is asked to say so
 . "$PSScriptRoot/lock.ps1"          # lock
 . "$PSScriptRoot/property.ps1"      # writing a value on a dictionary or an object, one gesture
 . "$PSScriptRoot/store.ps1"         # writing a JSON file without losing what another writer wrote

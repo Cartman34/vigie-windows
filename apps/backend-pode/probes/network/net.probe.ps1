@@ -18,7 +18,7 @@ $backend = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 # a piece's own code may say Get-Label, and a $script: variable is read in the scope of the script running.
 . (Join-Path $backend 'lib/pieces.ps1')
 $vigieLib = Join-Path $backend 'lib'
-foreach ($piece in (Get-VigiePieceFiles -LibDir $vigieLib -Pieces @('contract', 'format', 'ports', 'settings', 'store', 'var', 'watches'))) { . $piece }
+foreach ($piece in (Get-VigiePieceFiles -LibDir $vigieLib -Pieces @('contract', 'format', 'ports', 'settings', 'store', 'timing', 'var', 'watches'))) { . $piece }
 foreach ($sideFile in (Get-VigieSideFiles -LibDir $vigieLib)) { . $sideFile }
 
 function Test-InternetActive {
@@ -47,17 +47,25 @@ function Format-Mac {
 
 # The Windows network profiles: read ONCE only. They serve both for connectivity and for the network name -- for a
 # wireless interface, the profile name IS the SSID.
+# WHERE THIS PROBE SPENDS ITS TIME, when it is asked to say so (lib/timing.ps1). It answers in 1,2 s from a
+# person's account and took 15,6 s run by the server on 17/11: the total alone could not say which reading made
+# the difference, and the stages can. Off by default, so this costs one test on a variable.
+$stages = Start-StageWatch -What 'net.probe' -Backend $backend
+
 $profiles = @()
 try { $profiles = @(Get-NetConnectionProfile -ErrorAction Stop) } catch { }
+Add-StageTime -Watch $stages -Name 'profils'
 
 $connected = (Test-InternetActive) -or [bool]($profiles |
     Where-Object { $_.IPv4Connectivity -eq 'Internet' -or $_.IPv6Connectivity -eq 'Internet' })
+Add-StageTime -Watch $stages -Name 'internet'
 
 $nics = @()
 try {
     $nics = @([System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() |
               Where-Object { $_.OperationalStatus -eq 'Up' -and $_.NetworkInterfaceType -ne 'Loopback' })
 } catch { }
+Add-StageTime -Watch $stages -Name 'interfaces'
 
 $primary = $null
 foreach ($n in $nics) {
@@ -105,6 +113,7 @@ try {
     $wifiAdapter = Get-NetAdapter -Physical -ErrorAction Stop |
                    Where-Object { "$($_.PhysicalMediaType)" -match '802\.11' } | Select-Object -First 1
 } catch { }
+Add-StageTime -Watch $stages -Name 'cartes'
 
 # The matching .NET interface: it is the one carrying the addresses and the gateway. The fallback sets aside the
 # pseudo-adapters (filter drivers, Wi-Fi Direct): those never have a gateway.
@@ -366,6 +375,7 @@ try {
         Where-Object { $_.ServerAddresses } |
         ForEach-Object { $_.ServerAddresses } | Select-Object -Unique)
 } catch { }
+Add-StageTime -Watch $stages -Name 'dns-serveurs'
 $dnsLocal = ($dnsServeurs -contains '127.0.0.1')
 $dnsOk = $false; $dnsMs = 0
 try {
@@ -373,6 +383,7 @@ try {
     $dnsOk = [bool](Resolve-DnsName 'www.microsoft.com' -Type A -QuickTimeout -ErrorAction Stop)
     $sw.Stop(); $dnsMs = [int]$sw.ElapsedMilliseconds
 } catch { }
+Add-StageTime -Watch $stages -Name 'dns-resolution'
 # The name of the local proxy, if a known service is running (Acrylic here): naming it helps one act.
 $dnsProxyName = ''
 if ($dnsLocal) {
@@ -520,6 +531,7 @@ if ($measAt) {
 # The range and its cache live in Get-EphemeralPortRanges: the permanent watch reads it too, and one reading has one
 # definition (D15). It used to be written out here, where only this card could see it.
 $ranges = Get-EphemeralPortRanges -Backend $backend
+Add-StageTime -Watch $stages -Name 'plages'
 $portsStatus = 'neutral'
 $portsValue = 'Plage inconnue'
 $portsTable = $null
@@ -530,6 +542,7 @@ if ($ranges -and $ranges.tcp -and $ranges.udp) {
     foreach ($proto in 'tcp', 'udp') {
         $usage[$proto] = Get-EphemeralPortUsage -Protocol $proto -Start ([int]$ranges.$proto.Start) -Count ([int]$ranges.$proto.Count)
     }
+    Add-StageTime -Watch $stages -Name 'occupation'
     $parts = @()
     $worstPct = 0
     foreach ($proto in 'tcp', 'udp') {
@@ -635,6 +648,7 @@ if ($ranges -and $ranges.tcp -and $ranges.udp) {
                       "Le tableau nomme les processus qui en tiennent le plus. Fermer ou redémarrer celui qui en tient le plus les libère ; les connexions en fermeture se libèrent seules en quelques minutes."
     }
 }
+Add-StageTime -Watch $stages -Name 'accapareur'
 # AND THE REMEDY FOLLOWS WHAT WAS FOUND. When WSL is the one hoarding, the task manager brings nothing: those takes
 # are only given back by restarting WSL. So the offered gesture is the one that acts, and the window it opens leaves
 # the choice between restarting, stopping, or doing nothing.
@@ -658,6 +672,7 @@ $modStatus = if ($portsStatus -eq 'error') { 'error' }
              else { 'ok' }
 
 # SCOPE: the computer's interfaces and ports; no account has a network of its own.
+Write-StageTimes -Watch $stages
 New-ModuleObject -Id 'net' -Theme 'network' -Label 'Réseau' -Scope 'machine' -Status $modStatus -Fields $fields -Actions @(
     New-Action -Id 'net-publicip'  -Label "Obtenir l'IP publique" -Kind 'immediate' -Help "Interroge un service externe (api.ipify.org...) pour connaître l'adresse IP publique. Un appel sortant est effectué."
     New-Action -Id 'net-dns-flush' -Severity 'fix' -Label 'Purger le cache DNS' -BusyLabel 'Purge…' -Kind 'confirm' -Confirm `

@@ -14,8 +14,17 @@
     Config = @{
         SelfMaxProcesses = 20
         SelfMaxMemoryMb  = 2048
+        # WHERE A COMPUTATION SPENDS ITS TIME (lib/timing.ps1). Off, a probe says its total and nothing else, which
+        # is enough until two accounts disagree: the network probe took 1 232 ms from a person's account and 15 621
+        # run by the server, same code, same machine, the same minute, on 17/11. On, each instrumented computation
+        # writes one line naming its stages. It is switched without a deployment -- from here, or by the
+        # diag-stage-timing action -- and switched back off once the answer is in: a measurement left running is a
+        # cost nobody reads any more.
+        StageTiming = $false
     }
     Parameters = @(
+        @{ Key = 'StageTiming'; Label = 'Détailler où passe le temps des calculs'; Type = 'bool'
+           Help = 'Chaque calcul instrumenté écrit dans le journal le temps de chacune de ses lectures. Sert à savoir quelle lecture coûte, au lieu de le deviner. À laisser éteint le reste du temps : la ligne s''ajoute à chaque calcul.' }
         @{ Key = 'SelfMaxProcesses'; Label = 'Processus de Vigie au plus'; Type = 'int'; Unit = 'processus'; Min = 5; Max = 200; Step = 5
            Help = 'Au-delà de ce nombre de processus lancés par Vigie, la carte « Processus de Vigie » alerte.' }
         @{ Key = 'SelfMaxMemoryMb'; Label = 'Mémoire de Vigie au plus'; Type = 'int'; Unit = 'Mo'; Min = 256; Max = 16384; Step = 256
