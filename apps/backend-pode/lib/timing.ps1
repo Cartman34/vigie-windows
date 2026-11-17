@@ -38,9 +38,17 @@ function Test-StageTiming {
     return $on
 }
 
+<#
+    -ALWAYS: A WATCH THAT DOES NOT WAIT TO BE SWITCHED ON.
+
+    Some work has to be able to explain an overrun the first time it happens, not the next time after someone has
+    thought to switch a setting on -- the scheduler's pass overran three times a day for weeks and nobody could
+    say on what. Those callers keep the watch always, and pass -OnlyOverMs to Write-StageTimes so the line
+    appears only when there is something to explain. The cost is a stopwatch and a handful of list additions.
+#>
 function Start-StageWatch {
-    param([Parameter(Mandatory)][string]$What, [string]$Backend = (Get-BackendRoot))
-    if (-not (Test-StageTiming -Backend $Backend)) { return $null }
+    param([Parameter(Mandatory)][string]$What, [string]$Backend = (Get-BackendRoot), [switch]$Always)
+    if (-not $Always -and -not (Test-StageTiming -Backend $Backend)) { return $null }
     return [pscustomobject]@{
         What    = $What
         Backend = $Backend
@@ -63,9 +71,15 @@ function Add-StageTime {
 # AND THE LINE, in the shape the page assembly already uses ("phases : lecture-cache=22ms assemblage=1909ms"), so
 # that both read the same way in the same journal. NoEcho: this is for the log, not for a console nobody watches.
 function Write-StageTimes {
-    param($Watch)
+    param(
+        $Watch,
+        # BELOW THIS, NOTHING IS WRITTEN unless the setting is on: the line is there to explain an overrun, and one
+        # line per ordinary pass would bury the passes that matter. 0 writes every time.
+        [int]$OnlyOverMs = 0
+    )
     if (-not $Watch -or -not $Watch.Stages.Count) { return }
     $total = $Watch.Clock.Elapsed.TotalMilliseconds
+    if ($OnlyOverMs -gt 0 -and $total -lt $OnlyOverMs -and -not (Test-StageTiming -Backend $Watch.Backend)) { return }
     $parts = @($Watch.Stages | ForEach-Object { "$($_.Name)=$([int]$_.Ms)ms" })
     # What is left is what the stages did not name: the building of the fields, and whatever has no mark yet.
     $named = 0.0

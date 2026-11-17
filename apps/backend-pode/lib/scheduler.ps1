@@ -1,6 +1,6 @@
 ﻿# @author Florent HAZARD <f.hazard@sowapps.com>
 # @layer: subject
-# @uses: config, log, native, operations, paths, probe-file, series, server-process, settings, store, var, watch-engine, win-accounts
+# @uses: config, log, native, operations, paths, probe-file, series, server-process, settings, store, timing, var, watch-engine, win-accounts
 <#
     Intent: THE SCHEDULER COMPUTES, A REQUEST NEVER DOES (D124, D125): what each card declares about its cadence, which modes slow it down, when it is due again, and the pass that goes round and recomputes what has fallen due. The ceiling on background tasks lives here too (D126).
     Usage: dot-sourced by common.ps1, never run on its own.
@@ -310,15 +310,29 @@ function Reset-RefreshDue {
 
 function Invoke-RefreshPass {
     param([string]$Backend = (Get-BackendRoot))
+    <#
+        THIS PASS SAYS WHERE ITS TIME WENT WHEN IT OVERRUNS, and says nothing the rest of the time.
+
+        It overran its ten-second ceiling three times a day for weeks -- 33 s on 17/11 at 07:28, 11 s at 07:46 and
+        08:36 -- and the error line gave the total and nothing else. Measured on a quiet machine the readings below
+        come to 1 163 ms and a launch to 95, with three in parallel at most: a second and a half against a ceiling
+        of ten. So the overrun is not a cost, it is contention -- and naming which reading waited is the only way
+        to go from believing that to knowing it.
+    #>
+    $stages = Start-StageWatch -What 'passe planifiee' -Backend $Backend -Always
     # SILENT WHILE AN INSTALLATION RUNS, like the rest of the watch: the files move underfoot.
     foreach ($held in @(Get-HeldResources -Backend $Backend)) {
         if ("$($held.resource)" -eq 'machine') { return @() }
     }
+    Add-StageTime -Watch $stages -Name 'verrous'
     $decls = @(Get-RefreshDeclarations -Backend $Backend)
     if (-not $decls.Count) { return @() }
+    Add-StageTime -Watch $stages -Name 'declarations'
     $cfg = Get-RefreshConfig -Backend $Backend
     $state = Get-RefreshState -Backend $Backend
+    Add-StageTime -Watch $stages -Name 'etat'
     $modes = @(Get-ActiveModes -Backend $Backend)
+    Add-StageTime -Watch $stages -Name 'modes'
     $nowTicks = [datetime]::UtcNow.Ticks
     $running = 0
 
@@ -353,6 +367,8 @@ function Invoke-RefreshPass {
         # A computation past its limit no longer counts against the limit: the others must not wait for it.
         if (-not $entry.long) { $running++ }
     }
+
+    Add-StageTime -Watch $stages -Name 'en-cours'
 
     # 2. WHAT IS DUE, on elapsed time, and never on a number of passes.
     $due = @()
@@ -438,6 +454,10 @@ function Invoke-RefreshPass {
         $started += $d.Key
         $running++
     }
+    # THE LAUNCHES ARE THE LAST STAGE, and the line is written only past eight seconds -- just under the
+    # ceiling, so a near miss is explained too and not only the ones already logged as errors.
+    Add-StageTime -Watch $stages -Name 'lancements'
+    Write-StageTimes -Watch $stages -OnlyOverMs 8000
     return $started
 }
 
