@@ -196,8 +196,10 @@ function Get-TaskDetailsInFolder {
         }
     }
     $total = (Get-ActiveMilliseconds) - $t0
-    # PAST TWO SECONDS ONLY. This is read three times a round: a line per read would bury the reads that matter.
-    if ($total -ge 2000) {
+    # PAST EIGHT HUNDRED MILLISECONDS. Two seconds was the first threshold and it hid what it was meant to show:
+    # after the repair of 25/11 the whole of Update-AccountTasks came to 1 619 ms, so a folder read of 1 500 would
+    # have stayed silent. It is still read three times a round, which is why it is not zero.
+    if ($total -ge 800) {
         try {
             Write-Log -Backend $Backend -Name 'state' -Level 'WARN' -NoEcho -Message (
                 "planificateur : lecture du dossier " + $Path + " en " + [int]$total + " ms -- dossier=" +

@@ -129,9 +129,18 @@ function Clear-ComputerAccountsCache {
 # cheap to read and can change at any moment -- and if it lies, it lies about the only thing
 # that matters. The card showed "Vigie activée" for hours for an account whose task had
 # disappeared (28/08). Those three fields are therefore never served from the cache.
+<#
+    AND IT SAYS WHAT IT SPENT, past eight hundred milliseconds.
+
+    This was the heaviest thing the watch did: 3 357 to 4 095 ms on the server on 25/11, read in the stages of the
+    scheduler's pass, against 66 ms from an ordinary session. Repairing Test-VigieTaskProcessAlive the same day
+    brought it to 1 619..2 067 -- half of it, and no more. The second that remains sits either in the folder read
+    or in the per-account checks, and the two are told apart here rather than guessed at.
+#>
 function Update-AccountTasks {
-    param([object[]]$Accounts)
+    param([object[]]$Accounts, [string]$Backend = (Get-BackendRoot))
     if (-not $Accounts -or -not $Accounts.Count) { return @($Accounts) }
+    $stages = Start-StageWatch -What 'taches des comptes' -Backend $Backend -Always
     $tasks = @()
     try {
         # THE ROOT FOLDER, THROUGH THE SCHEDULER'S INTERFACE: Vigie registers its tasks there and nowhere else, and
@@ -143,6 +152,7 @@ function Update-AccountTasks {
         # PRETEND to. The cached values are kept as they are.
         return @($Accounts)
     }
+    Add-StageTime -Watch $stages -Name 'dossier'
     foreach ($c in $Accounts) {
         $name = "$($c.name)"
         $task = @($tasks | Where-Object {
@@ -162,7 +172,9 @@ function Update-AccountTasks {
         Set-ObjectValue -Object $c -Name 'taskAilment' -Value $mal
         Set-ObjectValue -Object $c -Name 'taskPending' `
             -Value $(if ($task -and -not $mal) { Get-VigieTaskHistoryAilment -Task $task } else { $null })
+        Add-StageTime -Watch $stages -Name $name
     }
+    Write-StageTimes -Watch $stages -OnlyOverMs 800
     return @($Accounts)
 }
 
