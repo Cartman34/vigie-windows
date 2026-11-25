@@ -1,6 +1,6 @@
 ﻿# @author Florent HAZARD <f.hazard@sowapps.com>
 # @layer: subject
-# @uses: deployment, elevation, format, log, paths, property, requester, task-ailment, var, win-accounts, win-tasks
+# @uses: deployment, elevation, format, log, paths, property, requester, task-ailment, timing, var, win-accounts, win-tasks
 <#
     Intent: WHICH WINDOWS ACCOUNTS HAVE VIGIE (D65): who exists on this machine, who is enabled, whose profile can be read, and the scheduled task that starts the client app for each. Writing needs an elevated server; without it the switches stay visible and say why.
     Usage: dot-sourced by common.ps1, never run on its own.
@@ -248,16 +248,29 @@ function Get-ComputerAccounts {
         [switch]$Force,                       # bouton « Actualiser la liste »
         [string]$Backend = (Get-BackendRoot)
     )
+    <#
+        EVEN A CACHE HIT DOES WORK, and that work is what is being paid three times a round: the tasks of each
+        account are re-read and the reader's perspective re-applied every single time. Its stages, past half a
+        second, say which of the two.
+    #>
+    $stages = Start-StageWatch -What 'comptes de la machine' -Backend $Backend -Always
     $cache = Get-ComputerAccountsCachePath -Backend $Backend
     if (-not $Force -and (Test-Path -LiteralPath $cache)) {
         try {
             $j = Get-Content -LiteralPath $cache -Raw | ConvertFrom-Json
             $age = ((Get-Date).ToUniversalTime() - (ConvertTo-UtcDate $j.at)).TotalHours
             if ($age -lt $script:AccountsTtlHours -and $j.users) {
-                return (Add-AccountsPerspective (Update-AccountTasks -Accounts @($j.users)))
+                Add-StageTime -Watch $stages -Name 'cache'
+                $withTasks = Update-AccountTasks -Accounts @($j.users)
+                Add-StageTime -Watch $stages -Name 'taches'
+                $out = Add-AccountsPerspective $withTasks
+                Add-StageTime -Watch $stages -Name 'lecteur'
+                Write-StageTimes -Watch $stages -OnlyOverMs 500
+                return $out
             }
         } catch { }
     }
+    Add-StageTime -Watch $stages -Name 'cache-perime'
     $liste = @(Get-ComputerAccountsFresh -Backend $Backend)
     try {
         $tmp = "$cache.tmp"
@@ -265,6 +278,8 @@ function Get-ComputerAccounts {
             Set-Content -LiteralPath $tmp -Encoding UTF8
         Move-Item -LiteralPath $tmp -Destination $cache -Force
     } catch { }
+    Add-StageTime -Watch $stages -Name 'releve-complet'
+    Write-StageTimes -Watch $stages -OnlyOverMs 500
     # THE PERSPECTIVE COMES AFTER THE CACHE, never before: what is written to disk must stay
     # true for anybody.
     return (Add-AccountsPerspective $liste)

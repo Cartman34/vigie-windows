@@ -122,11 +122,20 @@ function Get-ModuleBusyMark {
     Reading another account's profile needs elevation, which the server has. Without it, nothing is found there
     and the answer is simply what is visible -- never a refusal passed off as "nothing is running".
 #>
+<#
+    AND THIS IS WHERE THE TIME GOES, measured on the server on 25/11: of the 3 373 to 4 027 ms Get-HeldResources
+    takes, reading the three accounts' folders costs 0 to 258 -- all the rest is spent HERE, resolving which
+    accounts there are and where each writes, three times a round, every thirty seconds. Hence its own stages past
+    half a second: the accounts on one side, each account's root on the other. One of the two is the answer.
+#>
 function Get-OperationVarRoots {
     param([string]$Backend = (Get-BackendRoot))
+    $stages = Start-StageWatch -What 'racines des operations' -Backend $Backend -Always
     # The first entry is OURS, named by an empty root: the writer's own var, resolved as usual.
     $roots = @([pscustomobject]@{ Account = ''; VarRoot = '' })
-    foreach ($account in @(Get-EnabledAccounts -Backend $Backend)) {
+    $accounts = @(Get-EnabledAccounts -Backend $Backend)
+    Add-StageTime -Watch $stages -Name 'comptes'
+    foreach ($account in $accounts) {
         $name = "$($account.name)"
         if (-not $name) { continue }
         $root = $null
@@ -136,7 +145,9 @@ function Get-OperationVarRoots {
         # so their profile IS our var and every mark would be reported in duplicate.
         if ("$root".TrimEnd([char]92, [char]47) -ieq "$(Get-VarRoot -Backend $Backend)".TrimEnd([char]92, [char]47)) { continue }
         $roots += [pscustomobject]@{ Account = $name; VarRoot = $root }
+        Add-StageTime -Watch $stages -Name ('ou:' + $name)
     }
+    Write-StageTimes -Watch $stages -OnlyOverMs 500
     return $roots
 }
 
