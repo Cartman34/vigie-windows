@@ -1,6 +1,6 @@
 ﻿# @author Florent HAZARD <f.hazard@sowapps.com>
 # @layer: floor
-# @uses: paths
+# @uses: log, paths
 <#
     Intent: THE WINDOWS TASK SCHEDULER, READ FAST: the tasks of ONE folder, through the scheduler's own interface. Get-ScheduledTask -TaskPath walks the whole tree on every call -- 6 682 ms for four folders, measured on 29/09 -- and the same six tasks are read in 43 ms here. Vigie's own tasks are another subject (tasks.ps1), and the cadence of the cards yet another (scheduler.ps1).
     Usage: dot-sourced by common.ps1, never run on its own.
@@ -28,13 +28,35 @@ $script:TaskStateNames = @{ 0 = 'Unknown'; 1 = 'Disabled'; 2 = 'Queued'; 3 = 'Re
 
 # THE SERVICE, ONCE PER PROCESS. Only ITS failure is a reason to fall back on the cmdlet: a FOLDER that refuses is an
 # answer, not a breakdown.
+<#
+    AND IF IT CANNOT BE HAD, IT SAYS SO -- because the fallback is not cheap.
+
+    Without this interface the readers fall back on Get-ScheduledTask, which walks the machine's 222 tasks before
+    filtering: 1 700 to 3 300 ms per call, against 43 for the folder read. On 25/11 Update-AccountTasks took
+    3 357 ms on the server where it takes 66 here -- a figure the shape of exactly one such fallback, and nothing
+    in the journal could tell a fallback from a slow interface. A refusal costing three seconds a round is a fact,
+    not a detail, so it is written down once per process.
+#>
 function Get-TaskSchedulerService {
+    param([string]$Backend = (Get-BackendRoot))
     if (-not $script:TaskService) {
         try {
             $svc = New-Object -ComObject Schedule.Service
             $svc.Connect()
             $script:TaskService = $svc
-        } catch { $script:TaskService = $null }
+        } catch {
+            $script:TaskService = $null
+            # ONCE PER PROCESS. The flag lives in the scope of the script running, so a server route that loads the
+            # library afresh writes its own line -- which is the right side to err on for something this costly.
+            if (-not $script:TaskServiceRefused) {
+                $script:TaskServiceRefused = $true
+                try {
+                    Write-Log -Backend $Backend -Name 'state' -Level 'WARN' -NoEcho -Message (
+                        "planificateur : interface Schedule.Service indisponible (" + $_.Exception.Message +
+                        ") -- repli sur Get-ScheduledTask, environ 1 700 ms par appel")
+                } catch { }
+            }
+        }
     }
     return $script:TaskService
 }
