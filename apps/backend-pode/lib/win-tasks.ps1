@@ -221,6 +221,39 @@ function Get-TaskDetailsInFolder {
     So we do not believe the state: we look for the process the task launches, owned by the
     account the task runs as. No process, no run.
 #>
+<#
+    THE PWSH PROCESSES, THEIR COMMAND LINES AND THEIR OWNERS -- ASKED ONCE, NOT ONCE PER ACCOUNT.
+
+    Each account whose task Windows reports as Running asks the question, and on 25/11 each one paid for its own
+    pair of readings: Famille=697ms fhaza=766ms, read in the stages of Update-AccountTasks, for a folder read of
+    18 ms. The answer is the same for all of them -- it is the machine's process list.
+
+    KEPT FOR TWO SECONDS, and that number is not a compromise: the question is "is a client app running", a client
+    app beats every eight seconds, and one round of the watch lasts far less than two seconds. Two accounts in the
+    same round therefore read the machine once.
+
+    AND IF THE MEMORY DOES NOT HOLD, NOTHING BREAKS. A `$script:` variable is read in the scope of the script
+    RUNNING, not the one that defined the function (learned on 15/11, on the probes): a caller that loads the
+    library afresh gets an empty memory and pays the readings again. That is slower, never wrong -- which is why a
+    memory is acceptable here and would not be for a verdict.
+#>
+function Get-PwshProcessLines {
+    $nowMs = (Get-ActiveMilliseconds)
+    if ($script:PwshLines -and ($nowMs - [double]$script:PwshLinesAt) -lt 2000) { return $script:PwshLines }
+    $out = @{}
+    foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='pwsh.exe'" -ErrorAction SilentlyContinue)) {
+        $out[[int]$p.ProcessId] = [pscustomobject]@{ Line = "$($p.CommandLine)"; Owner = '' }
+    }
+    foreach ($p in @(Get-Process -Name 'pwsh' -IncludeUserName -ErrorAction SilentlyContinue)) {
+        $id = [int]$p.Id
+        if (-not $out.ContainsKey($id)) { continue }
+        $out[$id].Owner = ("$($p.UserName)" -split [regex]::Escape([string][char]92))[-1]
+    }
+    $script:PwshLines = $out
+    $script:PwshLinesAt = $nowMs
+    return $out
+}
+
 function Test-VigieTaskProcessAlive {
     param([Parameter(Mandatory)]$Task)
     $action = @($Task.Actions)[0]
@@ -247,17 +280,10 @@ function Test-VigieTaskProcessAlive {
         every command line in one query (342 ms), Get-Process -IncludeUserName every owner in one reading (19 ms).
         The verdict is unchanged, and so is its rule -- no readable owner, no verdict.
     #>
-    $lines = @{}
-    foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='pwsh.exe'" -ErrorAction SilentlyContinue)) {
-        $lines[[int]$p.ProcessId] = "$($p.CommandLine)"
-    }
-    $owners = @{}
-    foreach ($p in @(Get-Process -Name 'pwsh' -IncludeUserName -ErrorAction SilentlyContinue)) {
-        $owners[[int]$p.Id] = ("$($p.UserName)" -split [regex]::Escape([string][char]92))[-1]
-    }
-    foreach ($id in $lines.Keys) {
-        if ($lines[$id] -notlike ('*' + $wanted + '*')) { continue }
-        $who = "$($owners[$id])"
+    $seen = Get-PwshProcessLines
+    foreach ($id in $seen.Keys) {
+        if ($seen[$id].Line -notlike ('*' + $wanted + '*')) { continue }
+        $who = "$($seen[$id].Owner)"
         # NO READABLE OWNER, NO VERDICT: a process we can see without knowing whose it is
         # remains a reason to stay silent.
         if (-not $who -or $who -eq $owner) { return $true }
