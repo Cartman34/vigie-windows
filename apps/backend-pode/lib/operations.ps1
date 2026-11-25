@@ -1,6 +1,6 @@
 ﻿# @author Florent HAZARD <f.hazard@sowapps.com>
 # @layer: subject
-# @uses: accounts, action-resources, contract, format, log, native, paths, var, win-accounts
+# @uses: accounts, action-resources, contract, format, log, native, paths, timing, var, win-accounts
 <#
     Intent: WHAT IS RUNNING, FOR EVERYONE (D95), AND WHO HOLDS WHAT (D93): the mark a card wears while it is busy, the resources an action takes, the lock that keeps two actions off the same thing, and the fate of a background task -- kept, then said.
     Usage: dot-sourced by common.ps1, never run on its own.
@@ -227,14 +227,32 @@ function Get-RecentOperationResults {
 
 # The resources currently HELD, and by what. The live marks are read back: a mark whose
 # process is dead holds nothing any more, and it clears itself as it is read.
+<#
+    WHAT IS BEING HELD RIGHT NOW -- AND IT SAYS WHAT IT COST when that is worth knowing.
+
+    This is the first thing the watch pass asks, the first thing the scheduler's pass asks, and the first thing the
+    disk watch asks: three times a round, every thirty seconds. The stage line of the scheduler's pass named it on
+    25/11 -- `verrous` between 2 222 and 9 307 ms where a quiet machine answers in 309 -- which makes it the
+    heaviest thing the watch does, ahead of everything the probes cost.
+
+    So it keeps its own watch, and writes a line past one second: three accounts' profiles are read here, by an
+    elevated process, and the line has to say WHICH of them waited. Under a second it says nothing -- it is asked
+    far too often for that.
+#>
 function Get-HeldResources {
     param([string]$Backend = (Get-BackendRoot))
+    $stages = Start-StageWatch -What 'verrous tenus' -Backend $Backend -Always
     $tenues = @()
     # EVERY SESSION'S MARKS: a resource taken by a client task is taken for the whole machine. Reading our own
     # folder alone let an action start on something already in use elsewhere.
-    foreach ($where in @(Get-OperationVarRoots -Backend $Backend)) {
+    $roots = @(Get-OperationVarRoots -Backend $Backend)
+    Add-StageTime -Watch $stages -Name 'racines'
+    foreach ($where in $roots) {
         $folder = Split-Path (Get-ModuleBusyMarkPath -Module 'x' -Backend $Backend -VarRoot $where.VarRoot) -Parent
-        if (-not (Test-PathSafe $folder)) { continue }
+        if (-not (Test-PathSafe $folder)) {
+            Add-StageTime -Watch $stages -Name ('absent:' + $(if ("$($where.Account)") { $where.Account } else { 'nous' }))
+            continue
+        }
         foreach ($f in @(Get-ChildItem -LiteralPath $folder -Filter 'busy-*.json' -File -ErrorAction SilentlyContinue)) {
             $module = ($f.BaseName -replace '^busy-', '')
             $m = Get-ModuleBusyMark -Module $module -Backend $Backend -VarRoot $where.VarRoot
@@ -243,7 +261,9 @@ function Get-HeldResources {
                 if ("$r") { $tenues += [pscustomobject]@{ resource = "$r"; label = "$($m.label)"; module = $module; account = "$($where.Account)" } }
             }
         }
+        Add-StageTime -Watch $stages -Name $(if ("$($where.Account)") { $where.Account } else { 'nous' })
     }
+    Write-StageTimes -Watch $stages -OnlyOverMs 1000
     return $tenues
 }
 

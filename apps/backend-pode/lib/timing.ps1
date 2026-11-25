@@ -1,6 +1,6 @@
 ﻿# @author Florent HAZARD <f.hazard@sowapps.com>
 # @layer: subject
-# @uses: log, paths, settings
+# @uses: log, native, paths, settings
 <#
     Intent: WHERE A COMPUTATION SPENDS ITS TIME, said by the computation itself, and only when it is asked to.
 
@@ -49,10 +49,17 @@ function Test-StageTiming {
 function Start-StageWatch {
     param([Parameter(Mandatory)][string]$What, [string]$Backend = (Get-BackendRoot), [switch]$Always)
     if (-not $Always -and -not (Test-StageTiming -Backend $Backend)) { return $null }
+    <#
+        THE TIME THE MACHINE WAS AWAKE, NOT THE TIME ON THE WALL.
+
+        A Stopwatch counts the sleep. One pass of the scheduler was credited with 76 339 998 ms -- twenty-one
+        hours -- because the machine went to sleep in the middle of it, read on 25/11. The project had already
+        settled this once, for the overrun lines (S22, 16/10): the same counter, for the same reason.
+    #>
     return [pscustomobject]@{
         What    = $What
         Backend = $Backend
-        Clock   = [Diagnostics.Stopwatch]::StartNew()
+        Started = (Get-ActiveMilliseconds)
         Stages  = [System.Collections.ArrayList]::new()
         Taken   = 0.0
     }
@@ -63,7 +70,7 @@ function Start-StageWatch {
 function Add-StageTime {
     param($Watch, [Parameter(Mandatory)][string]$Name)
     if (-not $Watch) { return }
-    $now = $Watch.Clock.Elapsed.TotalMilliseconds
+    $now = (Get-ActiveMilliseconds) - $Watch.Started
     $null = $Watch.Stages.Add([pscustomobject]@{ Name = $Name; Ms = ($now - $Watch.Taken) })
     $Watch.Taken = $now
 }
@@ -78,7 +85,7 @@ function Write-StageTimes {
         [int]$OnlyOverMs = 0
     )
     if (-not $Watch -or -not $Watch.Stages.Count) { return }
-    $total = $Watch.Clock.Elapsed.TotalMilliseconds
+    $total = (Get-ActiveMilliseconds) - $Watch.Started
     if ($OnlyOverMs -gt 0 -and $total -lt $OnlyOverMs -and -not (Test-StageTiming -Backend $Watch.Backend)) { return }
     $parts = @($Watch.Stages | ForEach-Object { "$($_.Name)=$([int]$_.Ms)ms" })
     # What is left is what the stages did not name: the building of the fields, and whatever has no mark yet.
