@@ -227,10 +227,35 @@ function Test-VigieTaskProcessAlive {
     if (-not $file) { return $true }   # rien a comparer : on ne conclut pas
     $wanted = (Split-Path $file -Leaf)
     $owner = ("$($Task.Principal.UserId)" -split [regex]::Escape([string][char]92))[-1]
+    <#
+        TWO READINGS FOR EVERY PROCESS, NEVER ONE READING PER PROCESS.
+
+        It called GetOwner on each pwsh that matched -- one WMI round trip per process. Run by an elevated server
+        that sees every account's processes, that is where the watch spent its time: 3 357 to 4 095 ms inside
+        Update-AccountTasks on 25/11, against 66 ms for the same work from a session with nothing to examine. Four
+        deployments were needed to get here, each ruling out what it was not: the accounts cache, the scheduler's
+        fallback, the folder read.
+
+        AND THE OBVIOUS REPAIR IS A TRAP. Get-Process -IncludeUserName carries both the owner and the command
+        line, so it looks like one reading -- but .CommandLine on a Process object is fetched lazily, per process,
+        and costs 259 ms EACH: 3 628 ms for fourteen, measured on 25/11. That is the same bug wearing another
+        hat.
+
+        So each thing is asked once, for everybody, and the two are joined on the process id: Win32_Process gives
+        every command line in one query (342 ms), Get-Process -IncludeUserName every owner in one reading (19 ms).
+        The verdict is unchanged, and so is its rule -- no readable owner, no verdict.
+    #>
+    $lines = @{}
     foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='pwsh.exe'" -ErrorAction SilentlyContinue)) {
-        if ("$($p.CommandLine)" -notlike ('*' + $wanted + '*')) { continue }
-        $who = $null
-        try { $who = "$((Invoke-CimMethod -InputObject $p -MethodName GetOwner -ErrorAction Stop).User)" } catch { }
+        $lines[[int]$p.ProcessId] = "$($p.CommandLine)"
+    }
+    $owners = @{}
+    foreach ($p in @(Get-Process -Name 'pwsh' -IncludeUserName -ErrorAction SilentlyContinue)) {
+        $owners[[int]$p.Id] = ("$($p.UserName)" -split [regex]::Escape([string][char]92))[-1]
+    }
+    foreach ($id in $lines.Keys) {
+        if ($lines[$id] -notlike ('*' + $wanted + '*')) { continue }
+        $who = "$($owners[$id])"
         # NO READABLE OWNER, NO VERDICT: a process we can see without knowing whose it is
         # remains a reason to stay silent.
         if (-not $who -or $who -eq $owner) { return $true }
