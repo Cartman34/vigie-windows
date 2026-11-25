@@ -1,6 +1,6 @@
 ﻿# @author Florent HAZARD <f.hazard@sowapps.com>
 # @layer: floor
-# @uses: log, paths
+# @uses: log, native, paths
 <#
     Intent: THE WINDOWS TASK SCHEDULER, READ FAST: the tasks of ONE folder, through the scheduler's own interface. Get-ScheduledTask -TaskPath walks the whole tree on every call -- 6 682 ms for four folders, measured on 29/09 -- and the same six tasks are read in 43 ms here. Vigie's own tasks are another subject (tasks.ps1), and the cadence of the cards yet another (scheduler.ps1).
     Usage: dot-sourced by common.ps1, never run on its own.
@@ -127,9 +127,9 @@ function Resolve-TaskPrincipalName {
     -Like spares the XML of the tasks nobody asked about; the caller filters precisely afterwards.
 #>
 function Get-TaskDetailsInFolder {
-    param([Parameter(Mandatory)][string]$Path, [string]$Like)
+    param([Parameter(Mandatory)][string]$Path, [string]$Like, [string]$Backend = (Get-BackendRoot))
     $out = @()
-    $svc = Get-TaskSchedulerService
+    $svc = Get-TaskSchedulerService -Backend $Backend
     if (-not $svc) {
         # NO SERVICE AT ALL: the cmdlet, slow but present. Its objects already carry every field above except the last
         # run, which its readers then fetch for themselves -- which is what they did before this function existed.
@@ -141,13 +141,34 @@ function Get-TaskDetailsInFolder {
         } catch { }
         return $out
     }
+    <#
+        AND IT SAYS WHERE ITS TIME WENT, past two seconds.
+
+        This read answers in 4 to 44 ms here and took 3 357 ms on the server on 25/11, under the service account.
+        The fallback was ruled out first -- it names itself now, and it stayed silent -- so the interface answers
+        and the time is spent inside these four parts. Which one is a question for the machine that is slow, not
+        for the one that is fast: session 0 is not this session, and the only call here that leaves the process
+        for anything but the scheduler is the SID translation.
+
+        This piece is floor: no stage watch, which is a subject. `log` and `native` are floor, and the awake
+        counter plus one line are all this needs.
+    #>
+    $t0 = (Get-ActiveMilliseconds)
+    $msFolder = 0; $msNames = 0; $msXml = 0; $msPrincipal = 0
     $folder = $null
     try { $folder = $svc.GetFolder($Path.TrimEnd([char]92)) } catch { return $out }
-    foreach ($task in $folder.GetTasks(1)) {
+    $tasks = @()
+    try { $tasks = @($folder.GetTasks(1)) } catch { return $out }
+    $msFolder = (Get-ActiveMilliseconds) - $t0
+    foreach ($task in $tasks) {
+        $tName = (Get-ActiveMilliseconds)
         $name = "$($task.Name)"
+        $msNames += (Get-ActiveMilliseconds) - $tName
         if ($Like -and $name -notlike $Like) { continue }
+        $tXml = (Get-ActiveMilliseconds)
         $x = $null
         try { $x = [xml]$task.Xml } catch { continue }
+        $msXml += (Get-ActiveMilliseconds) - $tXml
         $actions = @()
         foreach ($exec in @($x.Task.Actions.Exec)) {
             if (-not $exec) { continue }
@@ -161,17 +182,28 @@ function Get-TaskDetailsInFolder {
         # to that form here, once, rather than in each of them.
         $code = [long]$task.LastTaskResult
         if ($code -lt 0) { $code += 4294967296 }
+        $tPrincipal = (Get-ActiveMilliseconds)
+        $principal = Resolve-TaskPrincipalName -UserId "$($x.Task.Principals.Principal.UserId)"
+        $msPrincipal += (Get-ActiveMilliseconds) - $tPrincipal
         $out += [pscustomobject]@{
             TaskName       = $name
             TaskPath       = $Path
             State          = $state
-            Principal      = [pscustomobject]@{
-                                 UserId = (Resolve-TaskPrincipalName -UserId "$($x.Task.Principals.Principal.UserId)")
-                             }
+            Principal      = [pscustomobject]@{ UserId = $principal }
             Actions        = $actions
             LastRunTime    = $task.LastRunTime
             LastTaskResult = $code
         }
+    }
+    $total = (Get-ActiveMilliseconds) - $t0
+    # PAST TWO SECONDS ONLY. This is read three times a round: a line per read would bury the reads that matter.
+    if ($total -ge 2000) {
+        try {
+            Write-Log -Backend $Backend -Name 'state' -Level 'WARN' -NoEcho -Message (
+                "planificateur : lecture du dossier " + $Path + " en " + [int]$total + " ms -- dossier=" +
+                [int]$msFolder + "ms noms=" + [int]$msNames + "ms xml=" + [int]$msXml + "ms principal=" +
+                [int]$msPrincipal + "ms, " + @($tasks).Count + " tache(s) vues, " + @($out).Count + " retenue(s)")
+        } catch { }
     }
     return $out
 }
