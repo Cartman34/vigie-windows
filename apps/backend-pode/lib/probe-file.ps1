@@ -1,9 +1,81 @@
 ﻿# @author Florent HAZARD <f.hazard@sowapps.com>
 # @layer: subject
-# @uses: format, paths, var
+# @uses: format, paths, settings, var
 <#
     Intent: WHAT A PROBE FILE DECLARES, read without running it: whether it keeps one result per account, the key its result is filed under, the stamp of its newest result, and the delay that applies to it right now. Questions only -- erasing a result or recording a run is probes.ps1.
     Usage: dot-sourced by common.ps1, never run on its own.
+#>
+
+<#
+    THE MODULE MANIFESTS, IMPORTED ONCE AND KEPT WHILE THEY DO NOT MOVE.
+
+    Import-PowerShellDataFile over the eight module.psd1 came to 227..289 ms on the server, read through
+    diag-measure on 26/11 -- and four readings ask for a section of them at every pass: which modes are active,
+    what the scheduler must compute, what the watch must sample, and the rows of the self-watch card. In a probe's
+    worker, cold, the same import was 857 ms of that probe's 4 368.
+
+    THE IMPRINT IS WHAT MAKES THE MEMORY SAFE, not a delay. A manifest moves at a deployment, and a deployment
+    replaces the server -- but an imprint costs eight file dates and cannot be stale, where a delay can. The two
+    files that switch a module off are in it too: a module turned off must disappear from the next reading.
+#>
+function Get-UnitManifestStamp {
+    param([Parameter(Mandatory)][string[]]$Files)
+    $marks = @()
+    foreach ($f in $Files) {
+        $ticks = 0
+        try { if ([IO.File]::Exists($f)) { $ticks = ([IO.File]::GetLastWriteTimeUtc($f)).Ticks } } catch { }
+        $marks += ($f + '=' + $ticks)
+    }
+    return ($marks -join ';')
+}
+
+function Get-UnitManifests {
+    param([string]$Backend = (Get-BackendRoot))
+    $probesDir = Join-Path $Backend 'probes'
+    if (-not (Test-PathSafe $probesDir)) { return @() }
+    $dirs = @(Get-ChildItem -LiteralPath $probesDir -Directory -ErrorAction SilentlyContinue)
+    $files = @($dirs | ForEach-Object { Join-Path $_.FullName 'module.psd1' })
+    $files += @((Get-UnitsLocalPath), (Get-MachineConfigPath -File 'modules.local.psd1'))
+    $stamp = Get-UnitManifestStamp -Files $files
+    if ($null -ne $script:UnitManifests -and "$script:UnitManifestsStamp" -eq $stamp) { return $script:UnitManifests }
+    $off = @(Get-InactiveUnits -Backend $Backend)
+    $out = @()
+    foreach ($dir in $dirs) {
+        if ($off -contains $dir.Name) { continue }
+        $decl = $null
+        try { $decl = Import-PowerShellDataFile -Path (Join-Path $dir.FullName 'module.psd1') } catch { }
+        if (-not $decl) { continue }
+        $out += [pscustomobject]@{ Unit = $dir.Name; Dir = $dir.FullName; Declaration = $decl }
+    }
+    $script:UnitManifests = $out
+    $script:UnitManifestsStamp = $stamp
+    return $out
+}
+
+<#
+    ONE DISCOVERY FOR EVERY DECLARATION. Sentinels, modes and computations are all sections of the same module.psd1,
+    read the same way, with inactive modules left out the same way. Written three times, it would drift three ways.
+#>
+function Get-UnitDeclarations {
+    param([Parameter(Mandatory)][string]$Section, [string]$Backend = (Get-BackendRoot))
+    $out = @()
+    foreach ($m in @(Get-UnitManifests -Backend $Backend)) {
+        if (-not $m.Declaration[$Section]) { continue }
+        foreach ($entry in @($m.Declaration[$Section])) {
+            if (-not $entry) { continue }
+            $out += [pscustomobject]@{ Unit = $m.Unit; Dir = $m.Dir; Entry = $entry }
+        }
+    }
+    return $out
+}
+
+<#
+    THE MODES. Today "in a game" and "not in a game"; tomorrow whatever a module declares -- nothing here knows about
+    games. Several modes can be active at once.
+
+    A mode reads a SENTINEL by default, and that is the DRY answer: the watch loop already reads them, their last value
+    is already in memory, and a mode then costs nothing at all. A module needing its own reading declares Script
+    instead, and gets a <key>.mode.ps1 read like a sentinel.
 #>
 
 <#

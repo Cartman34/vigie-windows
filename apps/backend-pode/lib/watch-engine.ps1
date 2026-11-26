@@ -1,28 +1,23 @@
 ﻿# @author Florent HAZARD <f.hazard@sowapps.com>
 # @layer: subject
-# @uses: config, operations, paths, series, settings, var
+# @uses: config, operations, paths, probe-file, series, var
 <#
     Intent: THE MECHANISM OF A WATCH, WHICH KNOWS NO WATCH: what each unit declares as a sentinel, where the loop keeps its last reading, how a change becomes a sample, and the wrapper that marks a task as busy, times it and reports an overrun. Wrapping a new task in it is all there is to do; WHICH watches run is watches.ps1.
     Usage: dot-sourced by common.ps1, never run on its own.
 #>
 
+# THE SAME IMPORT AS THE MODES AND THE SCHEDULER (Get-UnitManifests): it was done a third time here, and three
+# times a round, for eight manifests that move at a deployment.
 function Get-WatchDeclarations {
     param([string]$Backend = (Get-BackendRoot))
-    $probesDir = Join-Path $Backend 'probes'
-    if (-not (Test-PathSafe $probesDir)) { return @() }
-    $off = @(Get-InactiveUnits -Backend $Backend)
     $out = @()
-    foreach ($dir in @(Get-ChildItem -LiteralPath $probesDir -Directory -ErrorAction SilentlyContinue)) {
-        if ($off -contains $dir.Name) { continue }
-        $decl = $null
-        try { $decl = Import-PowerShellDataFile -Path (Join-Path $dir.FullName 'module.psd1') } catch { }
-        if (-not $decl -or -not $decl.Sentinels) { continue }
-        foreach ($v in @($decl.Sentinels)) {
-            if (-not $v.Key) { continue }
-            $script = Join-Path $dir.FullName ("$($v.Key).watch.ps1")
+    foreach ($m in @(Get-UnitManifests -Backend $Backend)) {
+        foreach ($v in @($m.Declaration.Sentinels)) {
+            if (-not $v -or -not $v.Key) { continue }
+            $script = Join-Path $m.Dir ("$($v.Key).watch.ps1")
             if (-not (Test-PathSafe $script)) { continue }
             $out += [pscustomobject]@{
-                Unit     = $dir.Name
+                Unit     = $m.Unit
                 Key      = "$($v.Key)"
                 Label    = $(if ($v.Label) { "$($v.Label)" } else { "$($v.Key)" })
                 Seconds  = $(if ($v.Seconds) { [int]$v.Seconds } else { 900 })

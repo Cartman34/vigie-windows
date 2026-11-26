@@ -1,6 +1,6 @@
 ﻿# @author Florent HAZARD <f.hazard@sowapps.com>
 # @layer: subject
-# @uses: config, log, native, operations, paths, probe-file, series, server-process, settings, store, timing, var, watch-engine, win-accounts
+# @uses: config, log, modes, native, operations, paths, probe-file, series, server-process, store, timing, var, win-accounts
 <#
     Intent: THE SCHEDULER COMPUTES, A REQUEST NEVER DOES (D124, D125): what each card declares about its cadence, which modes slow it down, when it is due again, and the pass that goes round and recomputes what has fallen due. The ceiling on background tasks lives here too (D126).
     Usage: dot-sourced by common.ps1, never run on its own.
@@ -33,110 +33,6 @@
 # otherwise. Read by the scheduler, which does not count a regulation as a failure.
 function Get-LastChildRefusal { return "$script:LastChildRefusal" }
 
-
-<#
-    ONE DISCOVERY FOR EVERY DECLARATION. Sentinels, modes and computations are all sections of the same module.psd1,
-    read the same way, with inactive modules left out the same way. Written three times, it would drift three ways.
-#>
-function Get-UnitDeclarations {
-    param([Parameter(Mandatory)][string]$Section, [string]$Backend = (Get-BackendRoot))
-    $probesDir = Join-Path $Backend 'probes'
-    if (-not (Test-PathSafe $probesDir)) { return @() }
-    $off = @(Get-InactiveUnits -Backend $Backend)
-    $out = @()
-    foreach ($dir in @(Get-ChildItem -LiteralPath $probesDir -Directory -ErrorAction SilentlyContinue)) {
-        if ($off -contains $dir.Name) { continue }
-        $decl = $null
-        try { $decl = Import-PowerShellDataFile -Path (Join-Path $dir.FullName 'module.psd1') } catch { }
-        if (-not $decl -or -not $decl[$Section]) { continue }
-        foreach ($entry in @($decl[$Section])) {
-            if (-not $entry) { continue }
-            $out += [pscustomobject]@{ Unit = $dir.Name; Dir = $dir.FullName; Entry = $entry }
-        }
-    }
-    return $out
-}
-
-<#
-    THE MODES. Today "in a game" and "not in a game"; tomorrow whatever a module declares -- nothing here knows about
-    games. Several modes can be active at once.
-
-    A mode reads a SENTINEL by default, and that is the DRY answer: the watch loop already reads them, their last value
-    is already in memory, and a mode then costs nothing at all. A module needing its own reading declares Script
-    instead, and gets a <key>.mode.ps1 read like a sentinel.
-#>
-$script:ModeOffValues = @('', 'non', 'no', 'aucun', 'inconnu', 'erreur', '0', 'false')
-
-function Get-ModeDeclarations {
-    param([string]$Backend = (Get-BackendRoot))
-    $out = @()
-    foreach ($d in @(Get-UnitDeclarations -Section 'Modes' -Backend $Backend)) {
-        $key = "$($d.Entry.Key)"
-        if (-not $key) { continue }
-        $script = $null
-        if ($d.Entry.Script) {
-            $script = Join-Path $d.Dir "$($d.Entry.Script)"
-            if (-not (Test-PathSafe $script)) { continue }
-        }
-        $off = @($script:ModeOffValues)
-        if ($d.Entry.Off) { $off = @(@($d.Entry.Off) | ForEach-Object { "$_".ToLowerInvariant() }) + @('') }
-        $out += [pscustomobject]@{
-            Unit     = $d.Unit
-            Key      = $key
-            Label    = $(if ($d.Entry.Label) { "$($d.Entry.Label)" } else { $key })
-            Sentinel = $(if ($d.Entry.Sentinel) { "$($d.Entry.Sentinel)" } else { $null })
-            Script   = $script
-            Off      = $off
-        }
-    }
-    return $out
-}
-
-<#
-    WHICH MODES ARE ACTIVE -- ASKED ONCE A ROUND, NOT ONCE PER CALLER.
-
-    Four places ask: the scheduler's pass, its rows, the shape of a card, and the disk watch. Each one paid for
-    the whole answer, and the answer costs what its scripts cost: 982 to 2 643 ms on the server on 26/11, read
-    through diag-measure, which made it the heaviest stage of the pass once the locks were repaired. Decomposed
-    the same day: declarations 45 ms, `calm` 341..482 (of which 250 are its processor sample, and that sample is
-    the measurement -- it is not waste), `absent` 167..178, `game` 0..15.
-
-    KEPT FOR TWO SECONDS, for the same reason and with the same guarantee as the machine's process list: the
-    fastest consumer of a mode is a round of the watch, which comes every thirty seconds, and a `$script:` memory
-    that does not hold (the scope rule of 15/11) simply means paying again -- slower, never wrong. A mode is a
-    pace, never a verdict, which is what makes a memory acceptable here.
-#>
-function Get-ActiveModes {
-    param([string]$Backend = (Get-BackendRoot), [switch]$Fresh)
-    $nowMs = (Get-ActiveMilliseconds)
-    if (-not $Fresh -and $null -ne $script:ActiveModes -and ($nowMs - [double]$script:ActiveModesAt) -lt 2000) {
-        return $script:ActiveModes
-    }
-    $active = @()
-    $memory = $null
-    foreach ($m in @(Get-ModeDeclarations -Backend $Backend)) {
-        $value = $null
-        if ($m.Sentinel) {
-            if ($null -eq $memory) {
-                $memory = @{}
-                try {
-                    $path = Get-WatchMemoryPath -Backend $Backend
-                    if (Test-PathSafe $path) {
-                        $j = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
-                        foreach ($pr in $j.PSObject.Properties) { $memory[$pr.Name] = "$($pr.Value.value)" }
-                    }
-                } catch { }
-            }
-            $value = "$($memory[$m.Sentinel])"
-        } elseif ($m.Script) {
-            try { $value = "$(& $m.Script 2>$null | Select-Object -Last 1)".Trim() } catch { $value = '' }
-        }
-        if ($m.Off -notcontains "$value".Trim().ToLowerInvariant()) { $active += $m.Key }
-    }
-    $script:ActiveModes = $active
-    $script:ActiveModesAt = $nowMs
-    return $active
-}
 
 <#
     THE COMPUTATIONS A MODULE DECLARES.
@@ -351,7 +247,9 @@ function Invoke-RefreshPass {
     $cfg = Get-RefreshConfig -Backend $Backend
     $state = Get-RefreshState -Backend $Backend
     Add-StageTime -Watch $stages -Name 'etat'
+    # THE PASS ALWAYS ASKS FOR THE REAL THING -- it is what decides -- and leaves the answer behind for the cards.
     $modes = @(Get-ActiveModes -Backend $Backend)
+    Set-RecordedModes -Backend $Backend -Modes $modes
     Add-StageTime -Watch $stages -Name 'modes'
     $nowTicks = [datetime]::UtcNow.Ticks
     $running = 0
@@ -488,7 +386,9 @@ function Get-RefreshRows {
     param([string]$Backend = (Get-BackendRoot))
     $cfg = Get-RefreshConfig -Backend $Backend
     $state = Get-RefreshState -Backend $Backend
-    $modes = @(Get-ActiveModes -Backend $Backend)
+    # READ, NOT TAKEN: this only labels the rows. Nothing recorded yet, or too old, and it is asked for properly.
+    $modes = Get-RecordedModes -Backend $Backend
+    if ($null -eq $modes) { $modes = @(Get-ActiveModes -Backend $Backend) }
     $nowTicks = [datetime]::UtcNow.Ticks
     $rows = @()
     foreach ($d in @(Get-RefreshDeclarations -Backend $Backend)) {

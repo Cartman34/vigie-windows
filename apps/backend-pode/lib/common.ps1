@@ -71,6 +71,7 @@
 . "$PSScriptRoot/watch-engine.ps1"  # watch-engine
 . "$PSScriptRoot/watches.ps1"       # watches
 . "$PSScriptRoot/tasks.ps1"         # tasks
+. "$PSScriptRoot/modes.ps1"         # which modes are active: a pace, never a verdict (D124)
 . "$PSScriptRoot/scheduler.ps1"     # scheduler
 . "$PSScriptRoot/probes.ps1"        # probes
 . "$PSScriptRoot/measure-catalog.ps1" # the catalogue of measurements: one value, one definition (D15)
