@@ -92,8 +92,26 @@ function Get-ModeDeclarations {
     return $out
 }
 
+<#
+    WHICH MODES ARE ACTIVE -- ASKED ONCE A ROUND, NOT ONCE PER CALLER.
+
+    Four places ask: the scheduler's pass, its rows, the shape of a card, and the disk watch. Each one paid for
+    the whole answer, and the answer costs what its scripts cost: 982 to 2 643 ms on the server on 26/11, read
+    through diag-measure, which made it the heaviest stage of the pass once the locks were repaired. Decomposed
+    the same day: declarations 45 ms, `calm` 341..482 (of which 250 are its processor sample, and that sample is
+    the measurement -- it is not waste), `absent` 167..178, `game` 0..15.
+
+    KEPT FOR TWO SECONDS, for the same reason and with the same guarantee as the machine's process list: the
+    fastest consumer of a mode is a round of the watch, which comes every thirty seconds, and a `$script:` memory
+    that does not hold (the scope rule of 15/11) simply means paying again -- slower, never wrong. A mode is a
+    pace, never a verdict, which is what makes a memory acceptable here.
+#>
 function Get-ActiveModes {
-    param([string]$Backend = (Get-BackendRoot))
+    param([string]$Backend = (Get-BackendRoot), [switch]$Fresh)
+    $nowMs = (Get-ActiveMilliseconds)
+    if (-not $Fresh -and $null -ne $script:ActiveModes -and ($nowMs - [double]$script:ActiveModesAt) -lt 2000) {
+        return $script:ActiveModes
+    }
     $active = @()
     $memory = $null
     foreach ($m in @(Get-ModeDeclarations -Backend $Backend)) {
@@ -115,6 +133,8 @@ function Get-ActiveModes {
         }
         if ($m.Off -notcontains "$value".Trim().ToLowerInvariant()) { $active += $m.Key }
     }
+    $script:ActiveModes = $active
+    $script:ActiveModesAt = $nowMs
     return $active
 }
 
