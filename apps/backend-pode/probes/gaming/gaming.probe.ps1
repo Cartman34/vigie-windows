@@ -30,7 +30,7 @@ $backend = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 # a piece's own code may say Get-Label, and a $script: variable is read in the scope of the script running.
 . (Join-Path $backend 'lib/pieces.ps1')
 $vigieLib = Join-Path $backend 'lib'
-foreach ($piece in (Get-VigiePieceFiles -LibDir $vigieLib -Pieces @('contract', 'format', 'games', 'naming', 'power', 'residents', 'settings'))) { . $piece }
+foreach ($piece in (Get-VigiePieceFiles -LibDir $vigieLib -Pieces @('contract', 'format', 'games', 'naming', 'power', 'residents', 'settings', 'timing'))) { . $piece }
 foreach ($sideFile in (Get-VigieSideFiles -LibDir $vigieLib)) { . $sideFile }
 
 $gameGpuMin   = [int](Get-ModuleSetting -Unit 'gaming' -Key 'GameGpuMinPct');   if (-not $gameGpuMin)   { $gameGpuMin = 15 }
@@ -76,6 +76,17 @@ public static extern int GetSystemMetrics(int i);
     }
 } catch { }
 
+<#
+    WHERE THE SEVEN SECONDS GO, WHEN SOMEONE ASKS (lib/timing.ps1).
+
+    This card came to 6 744..8 132 ms under the server's account, read through diag-measure on 26/11, which makes
+    it the heaviest computation of the scheduler. Nine hundred of those milliseconds are the sampling window and
+    are not waste: a rate is measured over a window or not at all. Every reading here answers in under 300 ms
+    when it is timed on its own from a loaded session -- so the total is a sum, not one hog, and a sum has to be
+    read stage by stage rather than guessed at. The line is written past four seconds, whatever the setting says.
+#>
+$stages = Start-StageWatch -What 'gaming.probe' -Backend $backend -Always
+
 # --- Instantane 1 : CPU + E/S cumulees ---------------------------------------
 <#
     THE MEASURING WINDOW STARTS HERE, before the first snapshot, and not after it.
@@ -114,7 +125,10 @@ try {
     [void]$pdh.Collect()
 } catch { $pdh = $null }
 
+Add-StageTime -Watch $stages -Name 'instantane-1'
+
 Start-Sleep -Milliseconds 900
+Add-StageTime -Watch $stages -Name 'sommeil'
 
 # --- GPU and VRAM per process ---------------------------------------------------
 $gpuParPid = @{}; $vramParPid = @{}; $luidParPid = @{}; $gpuDispo = $false
@@ -143,6 +157,8 @@ if ($pdh -and $pdh.Collect()) {
     foreach ($s in $pdh.Read($adapterCounter)) { $vramUtilisee += $s.Value }
 }
 if ($pdh) { $pdh.Dispose() }
+
+Add-StageTime -Watch $stages -Name 'gpu-et-vram'
 
 # --- Instantane 2 + assemblage ------------------------------------------------
 $elapsed = ((Get-Date) - $t0).TotalMilliseconds
@@ -174,6 +190,8 @@ foreach ($p in (Get-Process -ErrorAction SilentlyContinue)) {
         }
     } catch { }
 }
+
+Add-StageTime -Watch $stages -Name 'instantane-2'
 
 # --- The graphics card, or cards ----------------------------------------------
 $gpus = @(); $vramTotale = 0.0
@@ -238,6 +256,8 @@ function Group-ByApp {
         }
     })
 }
+
+Add-StageTime -Watch $stages -Name 'cartes-graphiques'
 
 # --- THE GAME: WHAT THE RESIDENT FOUND, NOT A MEASUREMENT ---------------------
 #
@@ -326,6 +346,8 @@ if (-not $gpuDispo) {
         -Guide "Sans eux, impossible d'attribuer le GPU aux processus.`nLe bouton reconstruit la base des compteurs de Windows (lodctr /R) puis resynchronise WMI, et vérifie ensuite qu'ils répondent. Si ce n'est pas le cas, un redémarrage de Windows les rétablit."
 }
 
+Add-StageTime -Watch $stages -Name 'vram-et-champs'
+
 # --- The health of the dedicated GPU (nvidia-smi, delivered with the driver) ---
 $aNvidia = [bool]($gpus | Where-Object { $_.Name -match 'NVIDIA' })
 if ($aNvidia) {
@@ -372,6 +394,8 @@ if ($aNvidia) {
             -Guide "L'outil est livré avec le pilote NVIDIA : son absence signale un pilote incomplet. Le bouton ouvre le Gestionnaire de périphériques pour mettre à jour ou réinstaller le pilote."
     }
 }
+
+Add-StageTime -Watch $stages -Name 'nvidia-smi'
 
 # --- Power: playing on battery throttles everything ---------------------------
 # The same reading as the discharge sentinel, in the same place: the two cannot contradict each other, and
@@ -587,6 +611,8 @@ if ($game) {
                 "marqueurs de moteur posés à côté de son exécutable. Une seule qui répond suffit.")
 }
 
+Add-StageTime -Watch $stages -Name 'jeu-et-gourmands'
+
 # --- Power: a fact about the MACHINE, not about the game ----------------------
 # This field used to live inside the "a game is running" branch: with no game detected, no power state was stated
 # and the alert about playing on battery could never go out -- two symptoms for one single cause (observed on
@@ -688,6 +714,9 @@ if ($lastSession -and $lastSession.seconds -ge 60) {
 
 # SCOPE: the game being played ON THIS COMPUTER, whoever is playing. Processes and loads are read across every
 # session, and Game Bar is queried in EVERY account's hive, not in one.
+Add-StageTime -Watch $stages -Name 'fin-des-champs'
+Write-StageTimes -Watch $stages -OnlyOverMs 4000
+
 New-ModuleObject -Id 'gaming' -Theme 'gaming' -Label 'Session de jeu' -Scope 'machine' -Status $statut -Fields $fields `
     -Mode $(if ($game) { 'game' } else { $null }) `
     -Actions @(
