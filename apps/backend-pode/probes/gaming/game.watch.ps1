@@ -13,7 +13,10 @@
    See doc/progress/targeting/gaming.md.
 #>
 $backend = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-. (Join-Path $backend 'lib/common.ps1')
+# ONLY THE PIECES THIS READING USES (lib/pieces.ps1), never the whole library: a sentinel is run at every round of
+# the watch, from the server's own process, and `common.ps1` re-parses its fifty-six pieces each time -- measured at 363..767 ms on 26/11, for two file reads.
+. (Join-Path $backend 'lib/pieces.ps1')
+foreach ($piece in (Get-VigiePieceFiles -LibDir (Join-Path $backend 'lib') -Pieces @('games', 'residents'))) { . $piece }
 if (-not (Test-ResidentOperational -Backend $backend -Key 'game')) { 'inconnu'; return }
 $session = Get-GameSession -Backend $backend
 if ($session -and $session.name) { "$($session.name)"; return }

@@ -14,7 +14,10 @@
    See doc/progress/targeting/surveillance.md.
 #>
 $backend = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-. (Join-Path $backend 'lib/common.ps1')
+# ONLY THE PIECES THIS READING USES (lib/pieces.ps1), never the whole library: a sentinel is run at every round of
+# the watch, from the server's own process, and `common.ps1` re-parses its fifty-six pieces each time -- measured at 665..721 ms on 26/11, for two reads and a setting.
+. (Join-Path $backend 'lib/pieces.ps1')
+foreach ($piece in (Get-VigiePieceFiles -LibDir (Join-Path $backend 'lib') -Pieces @('games', 'power', 'settings'))) { . $piece }
 
 $session = Get-GameSession -Backend $backend
 if (-not $session) { 'non'; return }

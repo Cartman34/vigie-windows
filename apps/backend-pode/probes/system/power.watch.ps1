@@ -10,5 +10,8 @@
    See doc/progress/targeting/surveillance.md.
 #>
 $backend = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-. (Join-Path $backend 'lib/common.ps1')
+# ONLY THE PIECES THIS READING USES (lib/pieces.ps1), never the whole library: a sentinel is run at every round of
+# the watch, from the server's own process, and `common.ps1` re-parses its fifty-six pieces each time -- measured at 706..1 024 ms on 26/11, for one WMI read.
+. (Join-Path $backend 'lib/pieces.ps1')
+foreach ($piece in (Get-VigiePieceFiles -LibDir (Join-Path $backend 'lib') -Pieces @('power'))) { . $piece }
 Get-PowerFlow
