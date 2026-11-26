@@ -57,9 +57,19 @@ $known = [ordered]@{
                              'Get-PwshProcessLines'    = { Get-PwshProcessLines }
                              'Update-AccountTasks'     = { Update-AccountTasks -Accounts @(Get-UserAccounts -Backend $backend) -Backend $backend }
                          } }
+    <#
+        THE MODES, AND WHAT IS INSIDE THEM. Get-ActiveModes came to 982..2 643 ms on the server on 26/11, which
+        makes it the heaviest stage of the scheduler's pass now that the locks are repaired -- and 2 880 passes a
+        day. Its two scripts answer in 347 and 88 ms when called from a loaded session, so the declarations and
+        the invocation itself are measured beside them rather than assumed to be free.
+    #>
     'modes'         = @{ Label = 'les modes, et chacun de leurs scripts'
                          Parts = [ordered]@{
-                             'Get-ActiveModes' = { Get-ActiveModes -Backend $backend }
+                             'Get-ActiveModes'      = { Get-ActiveModes -Backend $backend }
+                             'Get-ModeDeclarations' = { Get-ModeDeclarations -Backend $backend }
+                             'mode:calm'            = { & (Join-Path $backend 'probes/system/calm.mode.ps1') }
+                             'mode:absent'          = { & (Join-Path $backend 'probes/system/absent.mode.ps1') }
+                             'mode:game'            = { Get-GameModeName -Backend $backend }
                          } }
     'ports'         = @{ Label = 'les ports ephemeres'
                          Parts = [ordered]@{
@@ -127,7 +137,17 @@ $summary = @($out | ForEach-Object {
     if ($_.error) { "$($_.name)=ECHEC" } else { "$($_.name)=" + (@($_.ms) -join '/') + 'ms' }
 }) -join '  '
 
+<#
+    THE ACCOUNT NAMED IS THE ONE THAT MEASURED, not the one that asked.
+
+    Get-ActionRequester answers who is behind the request -- me, through the session cookie -- while the readings
+    run in the SERVER's process, under its account. The first version therefore named the requester for numbers
+    taken under VigieService: for a measuring tool, that is the one thing it must not get wrong.
+#>
+$measuredBy = (Get-ProcessAccount)
+
 @{
-    message = ("Mesure « " + $what + " » sous " + (Get-ActionRequester) + " -- " + $summary)
-    result  = @{ ok = $true; what = $what; label = $label; account = (Get-ActionRequester); parts = $out }
+    message = ("Mesure « " + $what + " » prise sous " + $measuredBy + " -- " + $summary)
+    result  = @{ ok = $true; what = $what; label = $label; account = $measuredBy
+                 requester = (Get-ActionRequester); parts = $out }
 }
