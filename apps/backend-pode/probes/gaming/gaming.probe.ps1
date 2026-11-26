@@ -165,6 +165,22 @@ $elapsed = ((Get-Date) - $t0).TotalMilliseconds
 $afterIo = Get-ProcessTransferBytes
 $memoryUse = Get-ProcessMemoryUse
 
+<#
+    THE EXECUTABLE PATHS, ASKED ONCE FOR ALL THE PROCESSES.
+
+    .Path on a Process object is fetched from the kernel WHEN IT IS READ, one process at a time, and under the
+    server's account the processes of the other sessions answer with a refusal -- which is not free either.
+    Measured through diag-measure under VigieService on 26/11: one property per process 3 371..5 943 ms, one
+    query for all of them 486..631. It was 3 323..4 640 ms of this card's second snapshot, and the same shape as
+    the .CommandLine that cost 3 628 ms for fourteen processes on 25/11.
+
+    A protected process has no path either way: the field stays empty, and we do not guess at it.
+#>
+$pathOf = @{}
+foreach ($w in @(Get-CimInstance Win32_Process -Property ProcessId, ExecutablePath -ErrorAction SilentlyContinue)) {
+    if ($w.ExecutablePath) { $pathOf[[int]$w.ProcessId] = "$($w.ExecutablePath)" }
+}
+
 $procs = @{}
 foreach ($p in (Get-Process -ErrorAction SilentlyContinue)) {
     try {
@@ -176,10 +192,9 @@ foreach ($p in (Get-Process -ErrorAction SilentlyContinue)) {
         if ($beforeIo.ContainsKey($p.Id) -and $afterIo.ContainsKey($p.Id)) {
             $ioMo = [Math]::Max(0.0, ($afterIo[$p.Id] - $beforeIo[$p.Id]) / $elapsed * 1000.0 / 1MB)
         }
-        # The executable's path: it is what lets us say whether this is a GAME (see further down). Out of reach for
-        # protected processes -- we accept that, we do not guess.
-        $path = $null
-        try { $path = $p.Path } catch { }
+        # The executable's path: it is what lets us say whether this is a GAME (see further down). Read from the
+        # table above, never from the process object.
+        $path = $(if ($pathOf.ContainsKey($p.Id)) { $pathOf[$p.Id] } else { $null })
         $procs[$p.Id] = [pscustomobject]@{
             Id = $p.Id; Name = $p.ProcessName; Path = $path
             Cpu    = [Math]::Round([Math]::Min(100.0, [Math]::Max(0.0, $cpu)), 1)
