@@ -74,11 +74,21 @@ $known = [ordered]@{
                          } }
 }
 
+<#
+    THE SHAPE AN ACTION ANSWERS IN: @{ message; result }.
+
+    `message` is the one line the requester sees in the operation's results; `result` is the detail. Returning
+    anything else is returning nothing: the machinery reads those two keys and drops the rest -- which is exactly
+    what happened to the first version of this file on 26/11, proven to work when called directly and answering
+    "result": null through the server. A local test that calls the file is not a test of the contract.
+#>
 if (-not $what -or ($what -ne 'probe' -and -not $known.Contains($what))) {
     $keys = @(@($known.Keys) + 'probe') -join ', '
-    return [pscustomobject]@{ ok = $false; error = ("mesure inconnue : « " + $what + " » -- connues : " + $keys)
-                              mesures = @($known.Keys | ForEach-Object {
-                                  [pscustomobject]@{ what = $_; label = $known[$_].Label } }) }
+    return @{
+        message = ("Mesure inconnue : « " + $what + " ». Connues : " + $keys)
+        result  = @{ ok = $false; error = ("mesure inconnue : " + $what)
+                     measures = @($known.Keys | ForEach-Object { @{ what = $_; label = $known[$_].Label } }) }
+    }
 }
 
 $out = @()
@@ -95,7 +105,10 @@ if ($what -eq 'probe') {
     if (-not $file) {
         $known = @(Get-ChildItem -LiteralPath (Join-Path $backend 'probes') -Recurse -Filter '*.probe.ps1' -File -ErrorAction SilentlyContinue |
                      Where-Object { $_.FullName -notlike '*\var\*' } | ForEach-Object { $_.Name } | Sort-Object)
-        return [pscustomobject]@{ ok = $false; error = ("sonde inconnue : « " + $asked + " »"); probes = $known }
+        return @{
+            message = ("Sonde inconnue : « " + $asked + " ». " + @($known).Count + " sondes installees.")
+            result  = @{ ok = $false; error = ("sonde inconnue : " + $asked); probes = $known }
+        }
     }
     $out += Measure-Part -Name "$($file.Name)" -Times 3 -Body ([scriptblock]::Create(('& "' + $file.FullName + '"')))
     $label = 'une sonde, lancee comme le planificateur la lance'
@@ -108,10 +121,13 @@ if ($what -eq 'probe') {
 
 Write-Log -Backend $backend -Name 'diag' -Message (Get-Label 'diag-measure.mesure-prise' $what)
 
-[pscustomobject]@{
-    ok      = $true
-    what    = $what
-    label   = $label
-    account = (Get-ActionRequester)
-    parts   = $out
+# THE NUMBERS IN THE MESSAGE, not only in the detail: that one line is what a reader actually sees, and a
+# measurement whose figures are one level deeper is a measurement nobody reads.
+$summary = @($out | ForEach-Object {
+    if ($_.error) { "$($_.name)=ECHEC" } else { "$($_.name)=" + (@($_.ms) -join '/') + 'ms' }
+}) -join '  '
+
+@{
+    message = ("Mesure « " + $what + " » sous " + (Get-ActionRequester) + " -- " + $summary)
+    result  = @{ ok = $true; what = $what; label = $label; account = (Get-ActionRequester); parts = $out }
 }
