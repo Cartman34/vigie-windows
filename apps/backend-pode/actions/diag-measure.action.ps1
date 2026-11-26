@@ -71,6 +71,32 @@ $known = [ordered]@{
                              'mode:absent'          = { & (Join-Path $backend 'probes/system/absent.mode.ps1') }
                              'mode:game'            = { Get-GameModeName -Backend $backend }
                          } }
+    <#
+        THE MACHINE'S PROCESSES, AND THE PRICE OF A LAZY PROPERTY.
+
+        A Process object fetches .Path, .CommandLine and .StartTime from the kernel WHEN THEY ARE READ, one process
+        at a time -- and under a service account the processes of the other sessions answer with a refusal, which
+        is not free either. That is what cost 3 628 ms for fourteen processes on 25/11, and what the gaming card's
+        second snapshot pays over every process on the machine. The two ways are measured side by side here, under
+        the account that will pay: one property per process, against one query for all of them.
+    #>
+    'processes'     = @{ Label = 'les processus de la machine, et le prix d''une propriete paresseuse'
+                         Parts = [ordered]@{
+                             'Get-Process'          = { Get-Process -ErrorAction SilentlyContinue }
+                             'un .Path par process' = {
+                                 $n = 0
+                                 foreach ($pr in @(Get-Process -ErrorAction SilentlyContinue)) {
+                                     try { if ($pr.Path) { $n++ } } catch { }
+                                 }
+                                 1..$n
+                             }
+                             'une requete pour tous' = {
+                                 @(Get-CimInstance Win32_Process -Property ProcessId, ExecutablePath -ErrorAction SilentlyContinue |
+                                     Where-Object { $_.ExecutablePath })
+                             }
+                             'Get-ProcessMemoryUse' = { Get-ProcessMemoryUse }
+                             'Get-ProcessTransferBytes' = { Get-ProcessTransferBytes }
+                         } }
     'ports'         = @{ Label = 'les ports ephemeres'
                          Parts = [ordered]@{
                              'Get-EphemeralPortRanges' = { Get-EphemeralPortRanges -Backend $backend }
