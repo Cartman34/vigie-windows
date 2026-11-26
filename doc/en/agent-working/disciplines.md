@@ -343,6 +343,22 @@ no console -- is measured through the door Vigie already has: an action asked of
 answer one question, each one a two-minute wait, because the measurement had no door. The lesson is to open the
 door, not to deploy again.
 
+**THE DOOR EXISTS, SO THERE IS NO EXCUSE LEFT.** `diag-measure` times the library's readings under the server's own
+account and returns the numbers: `ask-vigie.ps1 -Type diag-measure -Module vigie-debug -Params '{"what":"locks"}'`,
+or `{"what":"probe","probe":"self.probe.ps1"}` to run a probe the way the scheduler runs it. A question about what
+the service account sees is one call, not a deployment. A measurement it does not cover is one entry added to the
+table inside that action -- which is still one deployment, but one that leaves a door behind instead of a hole.
+
+*25/11: the lesson of 06/10 was repeated to the line -- four deployments in a row to find out which reading of the
+watch was slow, two minutes each, because every question needed its stages written into the code first. The owner:
+"Tu dois ameliorer ta maniere de travailler en faisant des essais AVANT de deployer, voire meme de commiter."*
+
+**AND A FIX WHOSE POINT IS A NUMBER IS MEASURED BEFORE THE COMMIT, not after.** The number then goes in the commit
+message, where the next reader can judge it. *25/11, same day: a reading costing one WMI call per process was
+replaced by `Get-Process -IncludeUserName`, which carries the owner AND the command line -- so it looks like one
+reading. `.CommandLine` on a Process object is fetched lazily, per process, at 259 ms each: the same bug in another
+hat, committed before being measured, and caught only by the measurement that should have come first.*
+
 **Deploying is the last step**, once it works: it delivers, it does not check.
 
 ## Every answer opens on its subject, in one line

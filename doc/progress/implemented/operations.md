@@ -35,6 +35,7 @@ définition de `../targeting/operations.md`, section « Ce qu'est une opération
 | `accounts-details` | `accounts.probe.ps1`, `scripts/dev/ask-vigie.ps1` | admin | serveur | synchrone | lecture directe | sans objet |
 | `accounts-refresh` | `accounts.probe.ps1` | tous | serveur | synchrone | lecture directe | sans objet |
 | `diag-account-logs` | `scripts/vigie-diag-account.ps1` | admin | serveur | synchrone | copie de journaux | sans objet |
+| `diag-measure` | `scripts/dev/ask-vigie.ps1` | admin | serveur | synchrone | lecture directe | sans objet |
 | `diag-stage-timing` | `scripts/dev/ask-vigie.ps1`, Paramètres > Débogage | admin | serveur | synchrone | écriture d'un réglage | sans objet |
 | `disk-analyze` | `disk.probe.ps1` | tous | serveur | asynchrone | `Start-Operation`, `workers/disk-scan.worker.ps1` | commun |
 | `disk-analyze-stop` | `disk.probe.ps1` | tous | serveur | synchrone | drapeau relu par le worker | sans objet |

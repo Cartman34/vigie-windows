@@ -67,6 +67,9 @@ $script:RessourcesParAction = @{
     # IT WRITES THE SERVER'S OWN SETTINGS, so it takes the machine: two of them at once would fight over the
     # same file, and the switch would end up in a state neither of them asked for.
     'diag-stage-timing'    = @('machine')
+    # IT ONLY READS, and it must be able to read WHILE something else runs -- a cost measured on an idle
+    # machine is not the cost that was complained about. So it takes nothing.
+    'diag-measure'         = @()
 }
 
 # What an action takes up. By default: NOTHING -- an undeclared action is assumed harmless

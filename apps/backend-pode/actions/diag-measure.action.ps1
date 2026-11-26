@@ -1,0 +1,117 @@
+﻿# @author Florent HAZARD <f.hazard@sowapps.com>
+# @rights: admin   -- it runs readings of the library under the server's own account (D65)
+<# An action: it MEASURES, under the account the server runs as, and returns the numbers.
+
+   Intent: the door the discipline already demands. "Deploying is not a way to test" says it in as many words --
+   what my session cannot see is what the service account sees, and the lesson of 06/10 was to OPEN THE DOOR, not
+   to deploy again. On 25/11 I deployed four times in a row to find out which reading of the watch was slow, each
+   one a two-minute wait, because every question needed its stages written into the code first. This answers the
+   same kind of question in one call.
+   Usage: params.what = the key of one of the measurements declared below. params.probe = a probe file name, for
+   the 'probe' key only. READ ONLY: every measurement here reads, none of them writes.
+
+   WHY A DECLARED LIST AND NOT A FUNCTION NAME. This runs elevated. A caller naming the code to execute would be a
+   way in, however the request got here, so the only thing a caller may choose is a key in the table below -- and,
+   for 'probe', a file that must already be one of this installation's probes. Nothing else runs. #>
+param([string]$Module, [hashtable]$Params)
+
+$backend = Split-Path $PSScriptRoot -Parent
+. (Join-Path $backend 'lib/common.ps1')
+
+$what = if ($Params -and $Params.what) { "$($Params.what)" } else { '' }
+
+# THE AWAKE COUNTER, like everything else that times here (S22): a sleep in the middle must not be counted in.
+function Measure-Part {
+    param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][scriptblock]$Body, [int]$Times = 3)
+    $ms = @()
+    $count = $null
+    for ($i = 0; $i -lt [Math]::Max(1, $Times); $i++) {
+        $t0 = (Get-ActiveMilliseconds)
+        $r = $null
+        $err = ''
+        try { $r = & $Body } catch { $err = "$($_.Exception.Message)" }
+        $ms += [int]((Get-ActiveMilliseconds) - $t0)
+        if ($null -eq $count) { $count = @($r).Count }
+        if ($err) { return [pscustomobject]@{ name = $Name; error = $err; ms = $ms } }
+    }
+    # EVERY PASS IS GIVEN, not an average: the first one carries the loading and the cold caches, and hiding it
+    # behind a mean is how a cost that only appears once gets lost.
+    return [pscustomobject]@{ name = $Name; ms = $ms; min = ($ms | Measure-Object -Minimum).Minimum
+                              max = ($ms | Measure-Object -Maximum).Maximum; returned = $count }
+}
+
+<#
+    THE MEASUREMENTS, DECLARED. Each one reads and returns a count, so a number that looks wrong can be told from a
+    reading that found nothing. Add one here rather than deploying stages into the code -- that is the whole point.
+#>
+$known = [ordered]@{
+    'locks'         = @{ Label = 'les verrous tenus, et ce qui les resout'
+                         Parts = [ordered]@{
+                             'Get-HeldResources'     = { Get-HeldResources -Backend $backend }
+                             'Get-OperationVarRoots' = { Get-OperationVarRoots -Backend $backend }
+                             'Get-EnabledAccounts'   = { Get-EnabledAccounts -Backend $backend }
+                         } }
+    'account-tasks' = @{ Label = 'les taches des comptes'
+                         Parts = [ordered]@{
+                             'Get-TaskDetailsInFolder' = { Get-TaskDetailsInFolder -Path ([string][char]92) -Like 'Vigie*' -Backend $backend }
+                             'Get-PwshProcessLines'    = { Get-PwshProcessLines }
+                             'Update-AccountTasks'     = { Update-AccountTasks -Accounts @(Get-UserAccounts -Backend $backend) -Backend $backend }
+                         } }
+    'modes'         = @{ Label = 'les modes, et chacun de leurs scripts'
+                         Parts = [ordered]@{
+                             'Get-ActiveModes' = { Get-ActiveModes -Backend $backend }
+                         } }
+    'ports'         = @{ Label = 'les ports ephemeres'
+                         Parts = [ordered]@{
+                             'Get-EphemeralPortRanges' = { Get-EphemeralPortRanges -Backend $backend }
+                             'Get-PortHoldings'        = { Get-PortHoldings -Backend $backend }
+                         } }
+    'refresh'       = @{ Label = 'la passe du planificateur, sans rien lancer'
+                         Parts = [ordered]@{
+                             'Get-RefreshDeclarations' = { Get-RefreshDeclarations -Backend $backend }
+                             'Get-RefreshState'        = { Get-RefreshState -Backend $backend }
+                             'Get-OpenSessionAccounts' = { Get-OpenSessionAccounts }
+                         } }
+}
+
+if (-not $what -or ($what -ne 'probe' -and -not $known.Contains($what))) {
+    $keys = @(@($known.Keys) + 'probe') -join ', '
+    return [pscustomobject]@{ ok = $false; error = ("mesure inconnue : « " + $what + " » -- connues : " + $keys)
+                              mesures = @($known.Keys | ForEach-Object {
+                                  [pscustomobject]@{ what = $_; label = $known[$_].Label } }) }
+}
+
+$out = @()
+if ($what -eq 'probe') {
+    <#
+        A PROBE, RUN AS THE SCHEDULER RUNS IT -- and only a probe of this installation.
+
+        The name is matched against the files actually on disk, so nothing outside the probes folder can be named.
+        The probe is then run the way Invoke-ProbeRecompute runs it: & on its file, in its own scope.
+    #>
+    $asked = if ($Params.probe) { "$($Params.probe)" } else { '' }
+    $file = @(Get-ChildItem -LiteralPath (Join-Path $backend 'probes') -Recurse -Filter '*.probe.ps1' -File -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -notlike '*\var\*' -and $_.Name -ieq $asked })[0]
+    if (-not $file) {
+        $known = @(Get-ChildItem -LiteralPath (Join-Path $backend 'probes') -Recurse -Filter '*.probe.ps1' -File -ErrorAction SilentlyContinue |
+                     Where-Object { $_.FullName -notlike '*\var\*' } | ForEach-Object { $_.Name } | Sort-Object)
+        return [pscustomobject]@{ ok = $false; error = ("sonde inconnue : « " + $asked + " »"); probes = $known }
+    }
+    $out += Measure-Part -Name "$($file.Name)" -Times 3 -Body ([scriptblock]::Create(('& "' + $file.FullName + '"')))
+    $label = 'une sonde, lancee comme le planificateur la lance'
+} else {
+    $label = $known[$what].Label
+    foreach ($name in $known[$what].Parts.Keys) {
+        $out += Measure-Part -Name $name -Times 3 -Body $known[$what].Parts[$name]
+    }
+}
+
+Write-Log -Backend $backend -Name 'diag' -Message (Get-Label 'diag-measure.mesure-prise' $what)
+
+[pscustomobject]@{
+    ok      = $true
+    what    = $what
+    label   = $label
+    account = (Get-ActionRequester)
+    parts   = $out
+}

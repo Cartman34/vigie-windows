@@ -339,6 +339,7 @@
   "deploy-status.version-installee": "Installation partagée : {0}",
   "deploy-status.versions-differentes": "Le dépôt est en avance : il reste quelque chose à déployer.",
   "deploy-status.versions-identiques": "Le dépôt et l'installation sont au même niveau.",
+  "diag-measure.mesure-prise": "Mesure prise sous le compte du serveur : {0}",
   "diag-stage-timing.chronometrage": "Chronométrage par étape des calculs : {0}",
   "diag-stage-timing.prend-effet": "Prend effet sur les calculs lancés ensuite : chaque processus lit l'interrupteur une fois.",
   "diag-account-logs.journaux-du-compte-rapatries": "journaux du compte {0} rapatries ({1} fichier(s))",
