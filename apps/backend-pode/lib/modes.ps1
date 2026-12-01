@@ -58,6 +58,12 @@ function Get-ActiveModes {
     }
     $active = @()
     $memory = $null
+    # EACH SCRIPT IS RUN ONCE A ROUND, NOT ONCE PER MODE IT ANSWERS FOR. What a mode costs is not its reading but
+    # its loading: run by `& file.ps1` it gets its own scope, so its pieces are read again at every call -- 56 to
+    # 170 ms measured on 01/12 for the fourteen files the `system` modes pull in, and two modes declaring the same
+    # script paid it twice. Asked by the owner on 01/12: one single script to settle the activity is the logical
+    # thing.
+    $given = @{}
     foreach ($m in @(Get-ModeDeclarations -Backend $Backend)) {
         $value = $null
         if ($m.Sentinel) {
@@ -73,7 +79,15 @@ function Get-ActiveModes {
             }
             $value = "$($memory[$m.Sentinel])"
         } elseif ($m.Script) {
-            try { $value = "$(& $m.Script 2>$null | Select-Object -Last 1)".Trim() } catch { $value = '' }
+            if (-not $given.ContainsKey($m.Script)) {
+                $answer = $null
+                try { $answer = & $m.Script 2>$null | Select-Object -Last 1 } catch { }
+                $given[$m.Script] = $answer
+            }
+            $answer = $given[$m.Script]
+            # A TABLE ANSWERS FOR SEVERAL KEYS, a line for one -- and a one-mode script keeps the simpler form.
+            if ($answer -is [System.Collections.IDictionary]) { $value = "$($answer[$m.Key])" }
+            else { $value = "$answer".Trim() }
         }
         if ($m.Off -notcontains "$value".Trim().ToLowerInvariant()) { $active += $m.Key }
     }

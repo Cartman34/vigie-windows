@@ -67,8 +67,7 @@ $known = [ordered]@{
                          Parts = [ordered]@{
                              'Get-ActiveModes'      = { Get-ActiveModes -Backend $backend }
                              'Get-ModeDeclarations' = { Get-ModeDeclarations -Backend $backend }
-                             'mode:calm'            = { & (Join-Path $backend 'probes/system/calm.mode.ps1') }
-                             'mode:absent'          = { & (Join-Path $backend 'probes/system/absent.mode.ps1') }
+                             'mode:system'          = { & (Join-Path $backend 'probes/system/system.mode.ps1') }
                              'mode:game'            = { Get-GameModeName -Backend $backend }
                          } }
     <#

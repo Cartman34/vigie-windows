@@ -60,7 +60,7 @@
         TWO RULES SETTLE EVERY FIGURE BELOW:
           - `default` is the pace the slowest consumer needs: the measurement the card feeds, or the eye reading
             it when it feeds none;
-          - `absent` is the pace when no panel has read a card for ten minutes (absent.mode.ps1), and it NEVER
+          - `absent` is the pace when no panel has read a card for ten minutes (system.mode.ps1), and it NEVER
             starves a declared measurement: where a card feeds one, the relaxed pace stays just under that
             measurement's interval, so no sample is ever skipped.
     #>

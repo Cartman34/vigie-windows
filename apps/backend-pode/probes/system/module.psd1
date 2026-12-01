@@ -24,7 +24,7 @@
         ChargeSlowW   = 10   # the charging power (W) below which the charge is judged too slow
         BatteryLowPct = 20   # the remaining charge (%) below which the battery is reported as low
         # NOBODY LOOKING: after this long with no panel reading a card, the computations that only serve a card
-        # take their relaxed pace (absent.mode.ps1). It stops nothing -- a computation keeps a pace whatever
+        # take their relaxed pace (system.mode.ps1). It stops nothing -- a computation keeps a pace whatever
         # happens (D124) -- it only stops paying for a freshness nobody reads. 0 switches the mode off and
         # everything goes back to its ordinary pace, which is the way out if a card is ever found too old.
         PanelAbsentMinutes = 10
@@ -65,9 +65,11 @@
     # modes are read in the order written here. `calm` comes first, so a computation reserved for a quiet machine
     # keeps its own say; `absent` comes last. The `game` mode of the gaming module is read before both -- a game is
     # never the moment to relax a pace.
+    # BOTH NAME THE SAME SCRIPT, which answers with one entry per key: what a mode costs is its loading, and
+    # `lib/modes.ps1` runs a script once a round however many modes declare it.
     Modes = @(
-        @{ Key = 'calm'; Label = 'Machine au calme'; Script = 'calm.mode.ps1'; Off = @('non', 'inconnu') }
-        @{ Key = 'absent'; Label = 'Personne ne regarde'; Script = 'absent.mode.ps1'; Off = @('non', 'inconnu') }
+        @{ Key = 'calm'; Label = 'Machine au calme'; Script = 'system.mode.ps1'; Off = @('non', 'inconnu') }
+        @{ Key = 'absent'; Label = 'Personne ne regarde'; Script = 'system.mode.ps1'; Off = @('non', 'inconnu') }
     )
 
     # SCHEDULED COMPUTATIONS (D124). Measured 29/09: one pass of this probe costs 1 385 ms.
@@ -84,7 +86,7 @@
         TWO RULES SETTLE EVERY FIGURE BELOW:
           - `default` is the pace the slowest consumer needs: the measurement the card feeds, or the eye reading
             it when it feeds none;
-          - `absent` is the pace when no panel has read a card for ten minutes (absent.mode.ps1), and it NEVER
+          - `absent` is the pace when no panel has read a card for ten minutes (system.mode.ps1), and it NEVER
             starves a declared measurement: where a card feeds one, the relaxed pace stays just under that
             measurement's interval, so no sample is ever skipped.
     #>
