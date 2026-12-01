@@ -272,6 +272,15 @@ function Group-ByApp {
     })
 }
 
+<#
+    THE APPLICATIONS OF THE MACHINE, GROUPED ONCE.
+
+    Two places asked for this very set: the tally of a running game, and the share-out at the end of the card. A
+    grouping names every application it holds -- a Test-Path and a FileVersionInfo each -- so asking twice for the
+    same set is paying twice for the same answer.
+#>
+$horsBruit = @(Group-ByApp ($procs.Values | Where-Object { $noise -notcontains $_.Name }))
+
 Add-StageTime -Watch $stages -Name 'cartes-graphiques'
 
 # --- THE GAME: WHAT THE RESIDENT FOUND, NOT A MEASUREMENT ---------------------
@@ -510,7 +519,7 @@ if ($game) {
         and for how long. A card shows an instant; a session is a duration, and that is what the owner asks after
         the fact: "during your session of 1 h 35, the window compositor held 10 % of the processor for 1 h 04".
     #>
-    $allApps = @(Group-ByApp ($procs.Values | Where-Object { $noise -notcontains $_.Name }))
+    $allApps = $horsBruit
     # THE STATE OF THE MACHINE goes with the pass: a bottleneck is read from the whole, not from one application.
     # The totals come from what has just been measured; the memory from Windows directly (a few microseconds).
     $cpuTotal = [Math]::Round((($procs.Values | Measure-Object Cpu -Sum).Sum), 1)
@@ -656,7 +665,6 @@ if (-not $surSecteur) {
 # --- The share-out: the top per DIMENSION, to find who takes what -------------
 # An aggregated service host (dozens of services) would dominate without naming anything; the window manager
 # stays visible, its compositor VRAM is real information.
-$horsBruit = @(Group-ByApp ($procs.Values | Where-Object { $noise -notcontains $_.Name }))
 # ONE single TABLE: each application with all its dimensions -- that is the "who takes what" view that was
 # asked for, far more readable than one list per dimension.
 $meneur = @($horsBruit | Sort-Object { $_.Cpu * 1.5 + $_.Gpu } -Descending)[0]

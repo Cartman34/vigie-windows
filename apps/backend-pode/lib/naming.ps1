@@ -62,6 +62,19 @@ function Get-AppDisplayName {
 # installations of chrome, a fake "svchost" laid somewhere other than System32. We do not
 # choose in the user's place: every distinct location is named, and the fact that there is
 # more than one is announced.
+<#
+    AND IT IS READ ONCE PER COMPUTATION, like the name above.
+
+    The gaming card groups its processes by application four to five times in one pass -- the VRAM holders, all the
+    applications, the greedy ones, the share-out -- and each grouping asked again for the same tooltips: a
+    Test-Path and a FileVersionInfo per application, on disk. Measured on 01/12: 133..143 ms for the machine's 157
+    applications, paid four times over, where the answer cannot differ inside one pass.
+
+    THE KEY IS THE WHOLE QUESTION, not just the name: the same application named with other paths or other process
+    ids is another answer, and a key that forgot them would hand back the wrong tooltip.
+#>
+$script:AppTipCache = @{}
+
 function Get-AppInfoTip {
     param(
         [Parameter(Mandatory)][string]$ProcessName,
@@ -70,6 +83,9 @@ function Get-AppInfoTip {
     )
     $lines = @()
     $cleanPaths = @($Paths | Where-Object { $_ } | Sort-Object -Unique)
+    $cle = ($ProcessName.ToLower() + '|' + ($cleanPaths -join ';') + '|' +
+            ((@($Ids | Where-Object { $_ -gt 0 }) | Sort-Object) -join ','))
+    if ($script:AppTipCache.ContainsKey($cle)) { return $script:AppTipCache[$cle] }
     if ($cleanPaths.Count -eq 0) {
         # A protected process (csrss, lsass...): Windows refuses its path. If a system binary
         # of the same name EXISTS, it is named -- while saying it is the expected binary and
@@ -105,5 +121,7 @@ function Get-AppInfoTip {
         $nextArgs = if ($pids.Count -gt 6) { '…' } else { '' }
         $lines += "$($pids.Count) processus (PID $seen$nextArgs)"
     }
-    $lines -join "`n"
+    $tip = $lines -join "`n"
+    $script:AppTipCache[$cle] = $tip
+    return $tip
 }
