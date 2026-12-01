@@ -23,28 +23,35 @@
 # twice does not walk it twice.
 $script:SEP = [string][char]92
 
-# The total size of a folder, in one .NET pass. Bounded in time: past that, what we have is
-# returned while SAYING so (partial), rather than keeping the interface waiting.
-function Measure-FolderQuick {
-    param(
-        [Parameter(Mandatory)][string]$Path,
-        [int]$TimeoutMs = 8000
-    )
-    $opts = [System.IO.EnumerationOptions]::new()
-    $opts.IgnoreInaccessible    = $true
-    $opts.RecurseSubdirectories = $true
-    $opts.AttributesToSkip      = [System.IO.FileAttributes]::ReparsePoint
-    $size = [long]0; $nb = 0; $partial = $false
-    $chrono = [Diagnostics.Stopwatch]::StartNew()
-    try {
-        $di = [System.IO.DirectoryInfo]::new($Path)
-        foreach ($f in $di.EnumerateFiles('*', $opts)) {
-            $size += [long]$f.Length
-            $nb++
-            if (($nb % 4096) -eq 0 -and $chrono.ElapsedMilliseconds -gt $TimeoutMs) { $partial = $true; break }
-        }
-    } catch { }
-    [pscustomobject]@{ Size = $size; Files = $nb; Partial = $partial }
+# The weighing of one folder used to live here, as Measure-FolderQuick, called once per child with its own
+# eight-second ceiling. It now runs inside the parallel block below, which cannot see a function of this file:
+# a `-Parallel` scriptblock gets a runspace of its own. Its body is plain .NET and needed nothing else.
+
+<#
+    WHAT NO LONGER EXISTS IS NEVER SHOWN.
+
+    Both roads out of this piece answer from something written earlier -- the analysis, or the memory of a level
+    walked on demand -- and neither looked at the disk again. A folder deleted since was displayed as if it were
+    there, with its size, and unfolding it answered "Dossier introuvable". The owner lived it on 01/12, hunting
+    twenty gigabytes: deleted folders were still on display.
+
+    It is checked HERE rather than at each caller, because every road passes through it, and it costs one
+    existence test per line displayed -- ten by default (DiskScanTop), against an answer that is wrong.
+#>
+function Select-ExistingTreeChildren {
+    param($Children, [switch]$Files, [string]$Parent)
+    $out = @()
+    foreach ($c in @($Children)) {
+        if (-not $c) { continue }
+        $p = "$($c.path)"
+        # A file line carries no path of its own: it is named under the level being displayed.
+        if (-not $p -and $Parent -and "$($c.n)") { $p = (Join-Path $Parent "$($c.n)") }
+        if (-not $p) { continue }
+        $there = $false
+        try { $there = $(if ($Files) { [IO.File]::Exists($p) } else { [IO.Directory]::Exists($p) }) } catch { }
+        if ($there) { $out += $c }
+    }
+    return @($out)
 }
 
 # The DIRECT children of $Path, from the largest to the smallest.
@@ -102,18 +109,43 @@ function Get-DiskTreeLevel {
         })
         $autres = $null
         if ($noeud.o) { $autres = [ordered]@{ c = [int]$noeud.o.c; size = (Format-ByteSize ([long]$noeud.o.s)) } }
-        return [pscustomobject]@{ path = $plein; source = 'analyse'; children = $enfants; files = $files; others = $autres }
+        $enfants = @(Select-ExistingTreeChildren -Children $enfants)
+        $files   = @(Select-ExistingTreeChildren -Children $files -Files -Parent $plein)
+        # EMPTIED BY THE CHECK, the analysis has nothing left to say about this folder: we walk it rather than
+        # answer an empty level, which would read as "nothing here" when the truth is "nothing left of what was
+        # written down".
+        if (@($enfants).Count -or @($files).Count) {
+            return [pscustomobject]@{ path = $plein; source = 'analyse'; children = $enfants; files = $files; others = $autres }
+        }
     }
 
     # 2) A level the analysis did not keep: a PARTIAL COMPUTATION, bounded to this folder.
     $memo = Get-VarPath -Backend $Backend -Kind 'cache' -File 'diskscan-levels.json'
     $cle  = $plein.ToLower()
+    # THE MEMORY HAS AN AGE, AND IT IS READ. It was written since the first day and never looked at again, so a
+    # folder unfolded once was answered from it for ever -- which is how a deleted folder survived even a fresh
+    # analysis. Past this delay the level is walked again; the walk is what the memory exists to spare, not to
+    # replace.
+    $keepMinutes = [int](Get-ModuleSetting -Unit 'system' -Key 'DiskTreeMemoryMinutes' -Backend $Backend)
+    if ($keepMinutes -le 0) { $keepMinutes = 60 }
     try {
         if (Test-Path -LiteralPath $memo) {
             $m = Get-Content -LiteralPath $memo -Raw | ConvertFrom-Json
             $e = $m.PSObject.Properties | Where-Object { $_.Name -eq $cle } | Select-Object -First 1
             if ($e -and $e.Value) {
-                return [pscustomobject]@{ path = $plein; source = 'memoire'; children = @($e.Value.children); files = @($e.Value.files); others = $null }
+                $age = $null
+                # UTC TICKS, not a formatted date: `ToString('s')` carries no time zone, and parsing it back reads
+                # it as local time -- an hour of error twice a year, on a delay counted in minutes. An entry in the
+                # old shape fails this conversion and is therefore treated as expired, which is what it is.
+                try { if ($e.Value.at) { $age = ([datetime]::UtcNow - [datetime]([long]$e.Value.at)).TotalMinutes } } catch { }
+                # NO DATE IS AN EXPIRED DATE: an entry written before this check cannot be trusted to be fresh.
+                if ($null -ne $age -and $age -lt $keepMinutes) {
+                    $seenKids = @(Select-ExistingTreeChildren -Children $e.Value.children)
+                    $seenFiles = @(Select-ExistingTreeChildren -Children $e.Value.files -Files -Parent $plein)
+                    if (@($seenKids).Count -or @($seenFiles).Count) {
+                        return [pscustomobject]@{ path = $plein; source = 'memoire'; children = $seenKids; files = $seenFiles; others = $null }
+                    }
+                }
             }
         }
     } catch { }
@@ -128,13 +160,47 @@ function Get-DiskTreeLevel {
 
     $sous = @()
     try { $sous = @($di.EnumerateDirectories('*', $opts)) } catch { }
-    $calcules = @(foreach ($d in $sous) {
-        $mes = Measure-FolderQuick -Path $d.FullName
-        [ordered]@{
-            n = $d.Name; path = $d.FullName; s = [long]$mes.Size
-            size = (Format-ByteSize ([long]$mes.Size)); pct = (& $pct ([long]$mes.Size))
-            f = [int]$mes.Files; more = $true; partial = [bool]$mes.Partial
+    <#
+        FOUR AT A TIME, AND THE CEILING BELONGS TO THE LEVEL, NOT TO EACH FOLDER.
+
+        Every child has to be measured: there is no way to know which are the biggest without weighing them, so
+        the top-N cut can only come after. What was wrong was the WAITING -- eight seconds of ceiling per child,
+        one after another, so a folder with thirty children could hold the interface for four minutes before
+        showing anything. The ceiling is now the level's, shared, and four walks run side by side.
+
+        Four, not more: this runs on the owner's machine while he is waiting in front of it, and a disk walk is
+        bound by the disk, not by the cores -- past a handful of readers they queue on the same device anyway.
+    #>
+    $levelWatch = [Diagnostics.Stopwatch]::StartNew()
+    $ceilingMs = 20000
+    $calcules = @($sous | ForEach-Object -ThrottleLimit 4 -Parallel {
+        $leftMs = $using:ceilingMs - $using:levelWatch.ElapsedMilliseconds
+        # OUT OF TIME: the folder is still named, with what is known of it, and said to be partial. A level that
+        # hides a child is worse than a level that admits it did not weigh it.
+        if ($leftMs -le 250) {
+            [ordered]@{ n = $_.Name; path = $_.FullName; s = [long]0; f = 0; more = $true; partial = $true }
+            return
         }
+        $o = [System.IO.EnumerationOptions]::new()
+        $o.IgnoreInaccessible    = $true
+        $o.RecurseSubdirectories = $true
+        $o.AttributesToSkip      = [System.IO.FileAttributes]::ReparsePoint
+        $size = [long]0; $nb = 0; $partial = $false
+        $chrono = [Diagnostics.Stopwatch]::StartNew()
+        try {
+            foreach ($f in ([System.IO.DirectoryInfo]::new($_.FullName)).EnumerateFiles('*', $o)) {
+                $size += [long]$f.Length
+                $nb++
+                if (($nb % 4096) -eq 0 -and $chrono.ElapsedMilliseconds -gt $leftMs) { $partial = $true; break }
+            }
+        } catch { }
+        [ordered]@{ n = $_.Name; path = $_.FullName; s = $size; f = $nb; more = $true; partial = $partial }
+    })
+    # The sizes are dressed HERE, in this scope: a parallel block has neither Format-ByteSize nor $pct.
+    $calcules = @($calcules | ForEach-Object {
+        $_.size = (Format-ByteSize ([long]$_.s))
+        $_.pct  = (& $pct ([long]$_.s))
+        $_
     })
     $calcules = @($calcules | Sort-Object -Property @{ Expression = { [long]$_.s } } -Descending | Select-Object -First $Top)
 
@@ -146,7 +212,7 @@ function Get-DiskTreeLevel {
     } catch { }
 
     try {
-        Update-StateJson -Path $memo -Depth 12 -Set @{ $cle = @{ children = $calcules; files = $fic; at = (Get-Date).ToUniversalTime().ToString('s') } } | Out-Null
+        Update-StateJson -Path $memo -Depth 12 -Set @{ $cle = @{ children = $calcules; files = $fic; at = ([datetime]::UtcNow).Ticks } } | Out-Null
     } catch { }
     return [pscustomobject]@{ path = $plein; source = 'calcul'; children = $calcules; files = $fic; others = $null }
 }

@@ -16,6 +16,9 @@
         # analysis is topN^depth.
         DiskScanDepth = 3    # levels of detail kept under the root
         DiskScanTop   = 10   # elements kept per level (the rest is folded into an "others" line)
+        # A LEVEL WALKED ON DEMAND IS REMEMBERED FOR THIS LONG, so that unfolding the same folder twice does not
+        # walk it twice -- and no longer, because a disk changes and the memory was being answered for ever.
+        DiskTreeMemoryMinutes = 60
         # THE DISK ANALYSED WITHOUT BEING ASKED, when the free space falls hard. 10 GB in a day is a fall; a disk
         # that has been low for months is not. Zero switches it off.
         AutoScanDropGb   = 10   # GB lost over the window below before looking of its own accord

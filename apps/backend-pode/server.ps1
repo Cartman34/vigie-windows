@@ -224,8 +224,16 @@ Add-PodeRoute -Method Post -Path "$base/units/:id" -ScriptBlock {
 # --- The disc tree, ONE LEVEL at a time (D60 revised) -------------------------
 # The interface never embeds the whole tree: it asks for the level it is displaying. Without `path`, that is the
 # root of the last analysis.
+#
+# ONLY THE PIECES THIS ROUTE USES, never the whole library. A route runs in a runspace of its own and starts from
+# nothing, so `common.ps1` is read again at EVERY unfolding of a folder: 723 to 1 853 ms measured on 01/12 in a
+# warm process, against 147 to 221 for the fourteen files `disk-tree` pulls in. That load is what the owner saw
+# as a computation -- unfolding a folder took time, so it looked like one -- while
+# the answer came from the analysis cache, which computes nothing.
 Add-PodeRoute -Method Get -Path "$base/disk/tree" -ScriptBlock {
-    . "$env:VIGIE_BACKEND/lib/common.ps1"
+    $lib = "$env:VIGIE_BACKEND/lib"
+    . "$lib/pieces.ps1"
+    foreach ($piece in (Get-VigiePieceFiles -LibDir $lib -Pieces @('disk-tree'))) { . $piece }
     $path = "$($WebEvent.Query['path'])"
     try {
         if (-not $path) {
