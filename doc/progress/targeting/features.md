@@ -144,6 +144,11 @@ Format : `ID` — Titre, puis le besoin et ses critères. On n'écrit **pas** ic
   test de débit sont des actions explicites, jamais automatiques. **Les ports réseau éphémères** : occupés face à la
   limite de Windows, par protocole, avec les processus qui en tiennent le plus ; une notification à l'approche de la
   limite, qui coupe le réseau de toutes les applications (85 épuisements consignés du 06/07 au 17/09).
+- **NET-ADAPTER** — **Redémarrer l'adaptateur réseau**, toujours disponible depuis la carte Réseau. C'est le geste qui
+  force Windows à refaire ses adresses et ses routes, et à les faire recopier par ce qui les recopie — WSL compris. Il
+  appartient au réseau, donc il reste accessible à tout moment, et pas seulement quand quelque chose est cassé. Il
+  coupe la machine quelques secondes, l'annonce, attend que la sortie soit revenue avant de répondre, et ne laisse
+  jamais l'adaptateur éteint.
 
 ## Sécurité (SEC)
 
@@ -157,6 +162,19 @@ Format : `ID` — Titre, puis le besoin et ses critères. On n'écrit **pas** ic
 - **WSL-STATE** — État de WSL2 : mémoire et swap configurés, santé du démarrage de la distribution. Actions : démarrer,
   redémarrer, arrêter. **La mémoire que prend sa machine virtuelle** ; au-delà d'un seuil, la carte dit comment la
   borner soi-même dans `.wslconfig` : le fichier, la ligne, et qu'un `wsl --shutdown` l'applique.
+- **WSL-ACCESS** — **Un seul point d'accès à WSL** (`lib/wsl.ps1`) : tout appel à `wsl.exe` passe par lui et revient
+  comme un **état**, jamais comme un texte à interpréter — `ok`, `absent`, `stopped`, `timeout`, `root-refused`,
+  `distro-missing`, `failed`, le code `WSL_E_*` de WSL étant lu avant sa phrase. Un refus et un silence ne se
+  ressemblent plus : une carte qui ne peut pas distinguer les deux affirme que tout va bien dans les deux cas. Rien
+  n'y démarre une distribution : seules celles déjà en marche sont interrogées.
+- **WSL-NET** — **WSL sort-il comme Windows ?** La passerelle par défaut de WSL est comparée à celle de Windows. WSL
+  recopie le réseau de l'hôte et ne met jamais une route à jour sur place : un changement de sous-réseau le laisse
+  sans sortie alors que Windows fonctionne, et rien ne se répare tout seul puisqu'il ne relit le réseau qu'à son
+  démarrage (défaut connu de WSL : pull request 41391, tickets 42232 et 42113). La carte dit laquelle est laquelle,
+  notifie le basculement, et propose la réparation **douce** : réécrire la route depuis la passerelle de Windows, et
+  relancer l'interface seulement si cela n'a pas suffi — jamais l'inverse, car relancer l'interface peut laisser Linux
+  sans route jusqu'à un redémarrage de WSL. La réparation demande les droits root dans la distribution : s'ils sont
+  refusés, aucun bouton n'est proposé et la carte renvoie au redémarrage de l'adaptateur, sur la carte Réseau.
 
 ## Outils (TOOLS)
 

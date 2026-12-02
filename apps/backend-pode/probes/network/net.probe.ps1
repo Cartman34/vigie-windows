@@ -680,4 +680,12 @@ New-ModuleObject -Id 'net' -Theme 'network' -Label 'Réseau' -Scope 'machine' -S
     New-Action -Id 'net-speedtest' -Label 'Mesurer débit/latence'  -Kind 'immediate' -Help "Mesure la latence (ping) et le débit descendant en téléchargeant ~10 Mo. Prend quelques secondes et consomme un peu de data."
     # A PERMANENT destination (D114): the network settings are not only of use during a breakdown.
     New-Action -Id 'open-network-settings' -Label 'Paramètres réseau' -Kind 'manual' -Severity 'info' -Help "Ouvre les paramètres réseau de Windows : choix du réseau, reconnexion, état de l'adaptateur."
+    # ALWAYS AVAILABLE, AND HERE RATHER THAN ELSEWHERE. It is the gesture that makes Windows re-establish its
+    # addresses and routes, and have them copied again by whatever mirrors them -- WSL among others. It belongs to
+    # the network, so it is reachable at any time from the network card, not only when something has gone wrong.
+    New-Action -Id 'net-adapter-restart' -Severity 'fix' -Label "Redémarrer l'adaptateur" -BusyLabel 'Redémarrage…' -Kind 'confirm' -Confirm `
+        -Impact "Désactive puis réactive l'adaptateur qui porte la sortie réseau. L'ordinateur perd le réseau quelques secondes et toutes les connexions en cours sont coupées : téléchargements, visioconférences, sessions distantes." `
+        -Usage "Quand la sortie réseau est en place côté matériel mais plus fonctionnelle : adresse obtenue et pourtant rien ne passe, ou un sous-système comme WSL qui ne sort plus alors que Windows fonctionne." `
+        -Reversible "Oui : l'adaptateur revient de lui-même, et Vigie attend qu'il soit revenu avant de répondre." `
+        -Help "Relance l'adaptateur réseau actif. Coupe la machine quelques secondes."
 )

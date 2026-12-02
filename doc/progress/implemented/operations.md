@@ -45,6 +45,7 @@ définition de `../targeting/operations.md`, section « Ce qu'est une opération
 | `pkg-updates` | `pkg-<gestionnaire>` (par le worker) | tous | session | synchrone côté session, portée par une opération asynchrone côté serveur | interroge ou met à jour UN gestionnaire dans la session du compte ; l'app serveur ne peut pas exécuter winget (paquet MSIX, accès refusé) | sans objet |
 | `pkg-inventory` | `packages.probe.ps1` (par le cache) | tous | session | synchrone | résout chaque gestionnaire du catalogue dans la session du compte et lit sa version ; un gestionnaire installé dans un profil est invisible depuis le compte de service | sans objet |
 | `disk-tree` | `disk.probe.ps1`, `index.html` | tous | serveur | synchrone | lecture de cache | sans objet |
+| `net-adapter-restart` | `net.probe.ps1` | admin | serveur | synchrone | `Disable-NetAdapter` puis `Enable-NetAdapter` sur l'adaptateur qui porte la route par défaut, et attend que la sortie soit revenue ; la réactivation est dans un `finally`, l'adaptateur ne reste jamais éteint | sans objet |
 | `net-dns-flush` | `net.probe.ps1` | admin | serveur | synchrone | `Invoke-Native` | sans objet |
 | `net-publicip` | `net.probe.ps1` | tous | serveur | synchrone | appel HTTP | sans objet |
 | `net-speedtest` | `net.probe.ps1` | tous | serveur | synchrone | appels HTTP, la réponse attend la mesure | sans objet |
@@ -85,6 +86,7 @@ définition de `../targeting/operations.md`, section « Ce qu'est une opération
 | `update-mode-off` | `lock.probe.ps1` | admin | serveur | synchrone | `Set-UpdateLock`, puis relecture | sans objet |
 | `update-mode-on` | `lock.probe.ps1` | admin | serveur | synchrone | `Set-UpdateLock`, puis relecture | sans objet |
 | `vigie-update` | `deployment.probe.ps1`, `scripts/dev/ask-vigie.ps1` | admin | serveur | asynchrone | `Start-Operation` | commun |
+| `wsl-network-fix` | `wsl.probe.ps1` | tous | session | synchrone | `Repair-WslNetwork` (lib/wsl.ps1) : relance `eth0` en root dans la distribution, puis réécrit la route depuis la passerelle de Windows ; n'est proposée que si WSL accorde root | sans objet |
 | `wsl-restart` | `wsl.probe.ps1` | tous | serveur | synchrone | `Start-Job` borné par un délai | sans objet |
 | `wsl-shutdown` | `wsl.probe.ps1` | tous | serveur | synchrone | `Start-Job` borné par un délai | sans objet |
 | `wsl-start` | `wsl.probe.ps1` | tous | serveur | synchrone | `Start-Job` borné par un délai | sans objet |

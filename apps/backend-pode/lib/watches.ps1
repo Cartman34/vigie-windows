@@ -100,7 +100,30 @@ function Update-WslUsage {
         if (Test-PathSafe $path) {
             $kept = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
             $ticks = [long]$kept.atTicks
-            if ($ticks -and ([datetime]::UtcNow - [datetime]$ticks).TotalMinutes -lt $EveryMinutes) { return $null }
+            if ($ticks -and ([datetime]::UtcNow - [datetime]$ticks).TotalMinutes -lt $EveryMinutes) {
+                <#
+                    THE GATE OPENS EARLY WHEN WINDOWS HAS MOVED.
+
+                    An hour is right for a virtual disk, which does not change size in a minute. It is far too slow
+                    for a route: WSL copies the host's network and never updates a route in place, so the moment
+                    Windows changes gateway, WSL is already wrong -- and waiting an hour to notice is waiting an
+                    hour to say so. The owner spent that hour on 02/12.
+
+                    So one cheap reading is taken here, from the Windows route table alone, and it is compared with
+                    the gateway WSL last reported. They differ: the question is asked again now. They agree, or
+                    there was no gateway to compare: the hour holds. Nothing is asked of WSL in this test -- it
+                    costs one route lookup, some forty milliseconds, in a loop that runs every thirty seconds.
+                #>
+                $moved = $false
+                try {
+                    $keptGateway = "$($kept.gateway)"
+                    if ($keptGateway) {
+                        $hostGateway = "$(@(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction Stop | Sort-Object RouteMetric | Select-Object -First 1).NextHop)"
+                        if ($hostGateway -and $hostGateway -ne $keptGateway) { $moved = $true }
+                    }
+                } catch { }
+                if (-not $moved) { return $null }
+            }
         }
     } catch { }
     # A CLIENT APP THAT BEATS, and nothing else: an account with no session has no WSL to look at either.
@@ -127,6 +150,13 @@ function Update-WslUsage {
         # the reader then knows whether it is still about the WSL running now.
         messages      = @($(if (@($answer.result.messages).Count) { @($answer.result.messages) } elseif ($kept) { @($kept.messages) } else { @() }))
         messagesVm    = $(if (@($answer.result.messages).Count) { "$($answer.result.vmStartedAt)" } elseif ($kept) { "$($kept.messagesVm)" } else { '' })
+        # THE ROUTE WSL IS USING, AND WHEN IT WAS SEEN. Unlike the messages, a silence here DOES erase: a gateway
+        # is a current fact, and showing yesterday's would be exactly the defect this field exists to catch. What
+        # is kept instead is its date, so the card can say how old the comparison is -- or that there is none.
+        gateway       = "$($answer.result.gateway)"
+        gatewayState  = "$($answer.result.gatewayState)"
+        gatewayDistro = "$($answer.result.gatewayDistro)"
+        rootAccess    = "$($answer.result.rootAccess)"
         vmStartedAt   = "$($answer.result.vmStartedAt)"
         timedOut      = [bool]$answer.result.timedOut
     }

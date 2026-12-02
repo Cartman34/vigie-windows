@@ -32,6 +32,10 @@
            Card = 'wsl'; Field = 'running'
            Rights = 'all'; Critical = $false
            Help = 'La machine virtuelle WSL ne tourne plus.' }
+        @{ Key = 'wsl-network'; Label = 'WSL ne sort plus du réseau'
+           Card = 'wsl'; Field = 'network'
+           Rights = 'all'; Critical = $false
+           Help = 'WSL n''a plus la même sortie réseau que Windows : il recopie les routes de l''hôte et ne corrige jamais une route changée, donc un changement de sous-réseau le laisse sans sortie alors que Windows fonctionne. La carte propose de la rétablir.' }
         @{ Key = 'wsl-memory'; Label = 'WSL occupe beaucoup de mémoire'
            Card = 'wsl'; Field = 'vmMemory'
            Rights = 'all'; Critical = $false

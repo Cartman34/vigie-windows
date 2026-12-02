@@ -27,8 +27,10 @@ param([string]$Module, [hashtable]$Params)
 $messages = @()
 $timedOut = $false
 foreach ($question in @(@('--status'), @('--version'))) {
-    $r = Invoke-Native -File 'wsl.exe' -Arguments $question -TimeoutSeconds 30
-    if ($r.TimedOut) { $timedOut = $true; continue }
+    # THE ONE DOOR (lib/wsl.ps1): the answer comes back as a state, so a silence, a refusal and a failure are
+    # three different things here instead of three identical strings.
+    $r = Invoke-WslCommand -Arguments $question -TimeoutSeconds 30
+    if ($r.State -eq 'timeout') { $timedOut = $true; continue }
     foreach ($line in @("$($r.Output)" -split "`r?`n")) {
         # WSL PREFIXES WHAT IT HAS TO SAY WITH ITS OWN NAME. Everything else is the answer we asked for.
         $t = "$line".Trim() -replace "`0", ''
@@ -46,11 +48,13 @@ foreach ($vm in @(Get-Process -Name 'vmmemWSL', 'wslservice' -ErrorAction Silent
 }
 
 $distributions = @()
+$running = @()
 try {
-    $running = (& wsl.exe --list --running --quiet 2>$null) -replace "`0", '' | ForEach-Object { "$_".Trim() } | Where-Object { $_ }
+    $running = @(Get-WslRunningDistributions -TimeoutSeconds 20)
     foreach ($name in @($running)) {
         # df on the root, in bytes: one line to read, and nothing that depends on a human-readable layout.
-        $lines = @(& wsl.exe -d $name -e df -B1 --output=size,used,target / 2>$null)
+        $df = Invoke-WslCommand -Distribution $name -TimeoutSeconds 20 -Arguments @('-e', 'df', '-B1', '--output=size,used,target', '/')
+        $lines = @("$($df.Output)" -split "`r?`n")
         foreach ($line in @($lines | Select-Object -Skip 1)) {
             $parts = @("$line".Trim() -split '\s+' | Where-Object { $_ })
             if ($parts.Count -lt 3) { continue }
@@ -65,8 +69,32 @@ try {
     return @{ message = "Lecture WSL impossible : $($_.Exception.Message)"; result = @{ ok = $false } }
 }
 
+<#
+    AND THE ROUTE WSL IS USING, which only exists inside it.
+
+    In mirrored networking WSL copies the host's routes, and never updates one in place: when the router hands
+    out a new subnet, the old default route goes and the new one does not come. Linux then answers "Network is
+    unreachable" while Windows is online, and nothing on the computer says so -- lived on 02/12, hunting for an
+    hour. The gateway is read here, where a distribution is already being questioned, and the card compares it
+    with the host's. No distribution is started for it: only those already running are asked.
+#>
+$gateway = ''
+$gatewayState = $(if ($running.Count) { '' } else { 'stopped' })
+$gatewayDistro = ''
+$rootAccess = ''
+if ($running.Count) {
+    $gatewayDistro = "$($running[0])"
+    $route = Get-WslDefaultGateway -Distribution $gatewayDistro -TimeoutSeconds 15
+    $gateway = "$($route.Gateway)"
+    $gatewayState = "$($route.State)"
+    # CAN THE REPAIR EVEN RUN? It needs root, and root can be refused -- by /etc/wsl.conf, by the distribution or
+    # by a policy. Asked now, with the reading, so the card never offers a button that cannot work.
+    $rootAccess = "$((Test-WslRootAccess -Distribution $gatewayDistro -TimeoutSeconds 15).State)"
+}
+
 @{
     message = $(if ($distributions.Count) { "$($distributions.Count) distribution(s) lue(s)." } else { 'Aucune distribution WSL en marche.' })
     result  = @{ ok = $true; distributions = $distributions; messages = @($messages); timedOut = $timedOut
+                 gateway = $gateway; gatewayState = $gatewayState; gatewayDistro = $gatewayDistro; rootAccess = $rootAccess
                  vmStartedAt = $vmStarted; at = (Get-Date).ToUniversalTime().ToString('o') }
 }

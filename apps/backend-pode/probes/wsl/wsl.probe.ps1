@@ -118,6 +118,8 @@ if ($installed) {
         $wslActions += New-Action -Id 'wsl-start' -Severity 'fix'    -Label 'Démarrer'   -Kind 'immediate' -Help "Démarre WSL (boot de la distribution par défaut)."
     }
 }
+# The repair of the network sits further down, with the field it belongs to: it is offered only when the
+# comparison has shown a fault AND root is granted, and neither is known yet at this point.
 
 <#
     WHAT WSL SAID, REPORTED WORD FOR WORD.
@@ -171,6 +173,71 @@ if ($wslSaid.Count) {
                  "reproduit à chaque relevé, c'est que WSL ne répond plus."
 }
 
+<#
+    DOES WSL STILL GO OUT THE SAME WAY WINDOWS DOES?
+
+    In mirrored networking WSL copies the host's routes, and its synchronisation never updates a route in place:
+    it removes, then re-adds. When the router hands out a new subnet -- a box rebooting is enough -- the removal
+    happens and the addition does not. Linux then answers "Network is unreachable" while Windows is perfectly
+    online, and nothing on the computer says why. Lived on 02/12: the box moved from 192.168.0.x to 192.168.1.x,
+    and an hour went into finding it. Upstream calls it known (microsoft/WSL pull request 41391, issues 42232
+    and 42113), and WSL only re-reads the host's network when it starts.
+
+    The comparison needs both sides, and they live in different places: the host's gateway is in the Windows
+    route table, read here; WSL's is inside WSL, where only a session can go (Get-WslUsage). So this field says
+    what the last reading saw, and says plainly when there is none -- a card that cannot compare must not claim
+    that all is well.
+#>
+$hostGateway = ''
+try { $hostGateway = "$(@(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction Stop | Sort-Object RouteMetric | Select-Object -First 1).NextHop)" } catch { }
+$wslGateway = "$($usage.gateway)"
+$gatewayState = "$($usage.gatewayState)"
+$rootAccess = "$($usage.rootAccess)"
+$netStatus = 'neutral'
+$netValue = 'Sans objet : WSL absent'
+$netReason = $null
+$netFix = $null
+if ($installed) {
+    if (-not $usage) { $netValue = 'Pas encore demandé' }
+    elseif ($gatewayState -eq 'stopped') { $netValue = 'Sans objet : aucune distribution en marche' }
+    elseif (-not $hostGateway) { $netValue = 'Illisible : Windows n''a pas de route par défaut' }
+    elseif ($wslGateway -and $wslGateway -eq $hostGateway) {
+        $netStatus = 'ok'
+        $netValue = 'Même sortie que Windows (' + $hostGateway + ')'
+    } elseif (-not $wslGateway) {
+        $netStatus = 'error'
+        $netValue = 'Aucune route : WSL ne sort pas, Windows sort par ' + $hostGateway
+        $netReason = 'WSL n''a plus de route par défaut, alors que Windows sort par ' + $hostGateway
+    } else {
+        $netStatus = 'error'
+        $netValue = 'Sortie divergente : WSL par ' + $wslGateway + ', Windows par ' + $hostGateway
+        $netReason = 'WSL sort par ' + $wslGateway + ' quand Windows sort par ' + $hostGateway
+    }
+}
+$netGuide = $null
+if ($netStatus -eq 'error') {
+    $netGuide = $netReason + '.' + [Environment]::NewLine + [Environment]::NewLine +
+                'WSL ne devine pas le réseau : il recopie celui de Windows, et sa recopie ne met jamais une route à jour sur place — elle la supprime puis la ré-ajoute. Quand la box change de sous-réseau, la suppression a lieu et l''ajout non. C''est un défaut connu de WSL lui-même, pas de cette machine, et WSL ne relit le réseau de l''hôte qu''à son démarrage.' +
+                [Environment]::NewLine + [Environment]::NewLine +
+                $(if ($rootAccess -eq 'ok') {
+                    'Le bouton ci-dessous relance l''interface réseau à l''intérieur de WSL, et réécrit la route depuis la passerelle de Windows si cela ne suffit pas. Rien de ce qui tourne sous Linux n''est coupé, et Windows garde son réseau.'
+                } else {
+                    'La réparation depuis l''intérieur demande les droits root dans la distribution, et WSL les refuse ici (' + $(if ($rootAccess) { $rootAccess } else { 'non vérifié' }) + ') : aucun bouton ne peut donc agir depuis cette carte. Le redémarrage de l''adaptateur réseau, sur la carte Réseau, force Windows à faire recopier ses routes et reste utilisable.'
+                })
+    # THE BUTTON IS OFFERED ONLY WHEN IT CAN ACT: the repair needs root inside the distribution, and WSL can
+    # refuse it. A button that cannot act is worse than no button -- it makes the user believe the fault has been
+    # handled. When root is refused, the guide above names the adapter restart, on the network card, instead.
+    if ($rootAccess -eq 'ok') {
+        $netFix = 'wsl-network-fix'
+        $wslActions += New-Action -Id 'wsl-network-fix' -Severity 'fix' -Label 'Rétablir la sortie réseau' -Kind 'immediate' `
+            -Impact "Relance l'interface réseau à l'intérieur de WSL, et réécrit sa route depuis la passerelle de Windows si cela ne suffit pas. Rien de ce qui tourne sous Linux n'est arrêté, et Windows garde son réseau." `
+            -Usage "Quand WSL ne sort plus alors que Windows fonctionne — typiquement après un changement de sous-réseau." `
+            -Reversible "Oui : seule la route de WSL change, et WSL la recopie de nouveau à son prochain démarrage." `
+            -Help "Rend à WSL sa route par défaut, sans le redémarrer."
+    }
+}
+if ($netStatus -eq 'error' -and $st -ne 'error') { $st = 'error' }
+
 # A MIXED SCOPE, and this card is what 'mixed' exists for: WSL is installed for the computer, while the default
 # distribution is each account's own choice, read in the requester's hive. Every field says which one it speaks of.
 if ($saidStatus -eq 'warn' -and $st -eq 'ok') { $st = 'warn' }
@@ -180,6 +247,9 @@ New-ModuleObject -Id 'wsl' -Theme 'wsl' -Label 'WSL2' -Scope 'mixed' -Status $st
     New-Field -Key 'running'   -Label 'Statut' -Scope 'machine' -Value $statutValue -Kind 'text' -Status $statutStat -Help 'État actuel de WSL (Actif si un processus vmmem/wslservice tourne, sinon Inactif).'
     New-Field -Key 'said'      -Label 'Ce que WSL signale' -Scope 'user' -Value $saidValue -Kind 'text' -Status $saidStatus -Guide $saidGuide `
         -Help "Les avertissements que WSL imprime quand on lui parle. Il ne les écrit nulle part ailleurs : sans cette ligne, ils ne sont vus que par celui qui tape la commande."
+    New-Field -Key 'network'   -Label 'Sortie réseau' -Scope 'user' -Value $netValue -Kind 'text' -Status $netStatus -Guide $netGuide -Reason $netReason `
+        -FixAction $netFix `
+        -Help "Compare la passerelle par défaut de WSL à celle de Windows. WSL recopie le réseau de l'hôte et ne corrige jamais une route changée : après un changement de sous-réseau, il peut n'avoir plus aucune sortie alors que Windows fonctionne."
     New-Field -Key 'vmMemory'  -Label 'Mémoire de la machine virtuelle' -Scope 'machine' -Value $vmValue -Kind 'text' -Status $vmStatus -Guide $vmGuide -Reason $vmReason `
         -FixAction $(if ($vmStatus -eq 'warn' -and $running) { 'wsl-shutdown' } else { $null }) `
         -Help "Mémoire vive réellement occupée par la machine virtuelle qui fait tourner les distributions Linux, cache de fichiers de Linux compris, puis la mémoire qu'elle s'est réservée, et la borne réglée dans .wslconfig."

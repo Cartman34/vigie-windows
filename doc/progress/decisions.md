@@ -43,7 +43,7 @@ ligne — `scripts/dev/check-doc.ps1` refuse une décision absente d'ici.
 - **Interface** — **D132** · **D130** · D127 · D01 · D02 · D08 · D09 · D19 · D20 · D23 · D25 · D26 · D27 · D37 · D38 · D42 · D45 · D46 · D48 · D49 · D50 · D58 · D59 · D66 · D68 · D69 · D70 · D71 · D88 · D89 · D94 · D95 · D102 · D105 · D114
 - **Installation, déploiement et mise à jour** — D07 · D11 · D22 · D77 · D78 · D79 · D81 · D84 · D87 · D96 · D97 · D99 · D101 · D106 · D107 (revu) · D110 · D112 · D117 · D123
 - **Sécurité, droits et multi-comptes** — **D131** · **D128** · D34 · D65 · D67 · D73 · D104 · D109
-- **Sondes, actions et tâches de fond** — D50bis · D53 · D54 · D60 · D61 · D80 · D82 · D83 · D85 · D113 · D124 · D125 · D126
+- **Sondes, actions et tâches de fond** — **D134** · D50bis · D53 · D54 · D60 · D61 · D80 · D82 · D83 · D85 · D113 · D124 · D125 · D126
 - **Outillage** — **D133** · D06 · D21 · D24 · D40 · D44 · D47 · D52 · D64 · D75 · D86 · D90 · D116 · D118
 - **Méthode de travail** — D10 · D12 · D13 · D14 · D16 · D17 · D31 · D36 · D39 · D43 · D51 · D62 · D63 · D74 · D76 · D100 · D103 · D121
 ---
@@ -3569,3 +3569,50 @@ serve d'un nom sans l'importer. Cette dernière règle a trouvé sept ruptures r
 Preuve : [2026-10-17-the-file-mode-can-no-longer-validate-the-panel.md](../../notes/evidence/2026-10-17-the-file-mode-can-no-longer-validate-the-panel.md) — pourquoi le chemin disparaît, et ce qui le remplace.
 
 Sujet : **S25**.
+
+## D134 — On écrit la route avant de relancer l'interface, et un bouton qui ne peut pas agir n'est pas proposé (2026-12-02)
+
+*Arbitrage posé en concevant la détection de la panne réseau de WSL, et tranché par le propriétaire : les deux
+correctifs doivent exister, le meilleur est proposé d'abord, le second en secours — et le redémarrage de
+l'adaptateur doit rester accessible depuis la carte dont c'est le sujet.*
+
+**Le fait.** WSL en réseau *mirrored* recopie les routes de Windows et **ne met jamais une route à jour sur
+place** : il supprime, puis ré-ajoute. Quand la box change de sous-réseau, la suppression a lieu et l'ajout non.
+Linux répond « Network is unreachable » pendant que Windows fonctionne, et rien ne se répare tout seul — WSL ne
+relit le réseau de l'hôte qu'à son démarrage. Vécu le 02/12 : la box est passée de `192.168.0.x` à
+`192.168.1.x`, et il a fallu une heure pour le trouver. Défaut connu en amont (microsoft/WSL, pull request
+41391, tickets 42232 et 42113), pas un réglage de cette machine.
+
+**Décision, trois points.**
+
+**1. Un seul point d'accès à WSL.** `lib/wsl.ps1` : tout appel à `wsl.exe` y passe et revient comme un **état** —
+`ok`, `absent`, `stopped`, `timeout`, `root-refused`, `distro-missing`, `failed` — le code `WSL_E_*` étant lu
+avant la phrase, qui est traduite et change de version en version. Quatre fichiers appelaient `wsl.exe` chacun à
+sa façon et **aucun ne distinguait un refus d'un silence** : dans une chaîne capturée les deux sont identiques, et
+une carte qui ne les distingue pas dit « Rien à signaler » dans les deux cas.
+
+**2. La route est écrite AVANT que l'interface soit relancée**, et c'est l'ordre inverse de l'évidence.
+`ip route replace` est immédiat, idempotent et ne touche à rien d'autre : lancé sur une route déjà juste, il ne
+change rien — mesuré, 818 ms sans effet sur un WSL sain. Descendre l'interface, en réseau *mirrored*, c'est
+demander à la recopie de WSL de remettre ce qu'elle ne recopie peut-être plus ; si elle ne le fait pas, Linux
+reste sans réseau jusqu'à un redémarrage de WSL — exactement ce que la réparation existe pour éviter. Le geste
+sûr passe donc devant, le geste brutal reste en réserve, et la route est réécrite après lui quoi qu'il arrive.
+
+**3. Un bouton qui ne peut pas agir n'est pas proposé.** La réparation par l'intérieur demande root dans la
+distribution ; `/etc/wsl.conf`, la distribution elle-même ou une stratégie peuvent le refuser. L'accès root est
+donc **vérifié avec le relevé**, et quand il est refusé la carte n'affiche aucun bouton : elle renvoie au
+redémarrage de l'adaptateur, sur la carte Réseau. Un bouton qui échoue en silence est pire que pas de bouton — il
+fait croire que la panne a été traitée.
+
+**Et le redémarrage de l'adaptateur appartient au réseau**, pas à WSL : c'est le geste qui force Windows à refaire
+ses adresses et ses routes, et à les faire recopier par ce qui les recopie. Il est donc une action de la carte
+Réseau, disponible à tout moment et pas seulement en cas de panne, qui annonce sa coupure de quelques secondes,
+attend que la sortie soit revenue avant de répondre, et ne laisse jamais l'adaptateur éteint.
+
+**Ce qui n'est pas retenu.** Redémarrer WSL comme correctif : c'est le seul geste que WSL respecte vraiment, mais
+il tue ce qui tourne sous Linux. Il reste une action de la carte, demandée par l'utilisateur, jamais proposée
+comme réparation d'un problème de route.
+
+Preuve : [2026-12-02-wsl-ne-sort-plus-et-ne-se-repare-pas.md](../../notes/evidence/2026-12-02-wsl-ne-sort-plus-et-ne-se-repare-pas.md) — la panne telle qu'elle est arrivée, les états du point d'accès, les cinq états du champ, et le correctif prouvé en provoquant la panne.
+
+Sujet : **WSL-NET**, **WSL-ACCESS**, **NET-ADAPTER**.
