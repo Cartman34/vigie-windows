@@ -198,10 +198,26 @@ $netValue = 'Sans objet : WSL absent'
 $netReason = $null
 $netFix = $null
 if ($installed) {
-    if (-not $usage) { $netValue = 'Pas encore demandé' }
+    <#
+        THE STATE OF THE READING COMES FIRST, AND AN ABSENT STATE IS NOT A FAULT.
+
+        Caught on deployment, 02/12: the first card the server produced announced that WSL had no route at all,
+        while WSL was perfectly online. The reading kept on the server had been written BEFORE this field
+        existed, so it carried no gateway -- and "no gateway reported" had been read as "no gateway exists". A
+        card must never turn its own ignorance into someone else's fault. Only the state 'failed', which means
+        WSL was asked and answered nothing, says the route is missing.
+    #>
+    if (-not $usage -or -not $gatewayState) { $netValue = 'Pas encore demandé' }
     elseif ($gatewayState -eq 'stopped') { $netValue = 'Sans objet : aucune distribution en marche' }
+    elseif ($gatewayState -in @('timeout', 'absent', 'distro-missing')) {
+        $netValue = 'Illisible : ' + $(switch ($gatewayState) {
+            'timeout'        { 'WSL n''a pas répondu dans le délai' }
+            'absent'         { 'WSL n''existe pas pour ce compte' }
+            'distro-missing' { 'la distribution n''est plus enregistrée' }
+        })
+    }
     elseif (-not $hostGateway) { $netValue = 'Illisible : Windows n''a pas de route par défaut' }
-    elseif ($wslGateway -and $wslGateway -eq $hostGateway) {
+    elseif ($gatewayState -eq 'ok' -and $wslGateway -eq $hostGateway) {
         $netStatus = 'ok'
         $netValue = 'Même sortie que Windows (' + $hostGateway + ')'
     } elseif (-not $wslGateway) {
@@ -221,8 +237,10 @@ if ($netStatus -eq 'error') {
                 [Environment]::NewLine + [Environment]::NewLine +
                 $(if ($rootAccess -eq 'ok') {
                     'Le bouton ci-dessous relance l''interface réseau à l''intérieur de WSL, et réécrit la route depuis la passerelle de Windows si cela ne suffit pas. Rien de ce qui tourne sous Linux n''est coupé, et Windows garde son réseau.'
+                } elseif ($rootAccess) {
+                    'La réparation depuis l''intérieur demande les droits root dans la distribution, et WSL les refuse ici (' + $rootAccess + ') : aucun bouton ne peut donc agir depuis cette carte. Le redémarrage de l''adaptateur réseau, sur la carte Réseau, force Windows à faire recopier ses routes et reste utilisable.'
                 } else {
-                    'La réparation depuis l''intérieur demande les droits root dans la distribution, et WSL les refuse ici (' + $(if ($rootAccess) { $rootAccess } else { 'non vérifié' }) + ') : aucun bouton ne peut donc agir depuis cette carte. Le redémarrage de l''adaptateur réseau, sur la carte Réseau, force Windows à faire recopier ses routes et reste utilisable.'
+                    'L''accès root dans la distribution n''a pas encore été vérifié, et la réparation depuis l''intérieur en dépend : aucun bouton n''est proposé tant qu''on ne sait pas s''il peut agir. Le redémarrage de l''adaptateur réseau, sur la carte Réseau, force Windows à faire recopier ses routes et reste utilisable.'
                 })
     # THE BUTTON IS OFFERED ONLY WHEN IT CAN ACT: the repair needs root inside the distribution, and WSL can
     # refuse it. A button that cannot act is worse than no button -- it makes the user believe the fault has been

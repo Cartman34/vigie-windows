@@ -88,20 +88,39 @@ Les états d'erreur, provoqués :
 Le code `WSL_E_*` est lu **avant** la phrase : la phrase est traduite, re-formulée d'une version à l'autre, et
 décodée selon la page de codes de la console. Le code ne l'est pas.
 
-## Le champ de la carte, dans ses cinq états
+## Le champ de la carte, dans ses neuf états
 
 Chaque branche forcée en écrivant le relevé gardé, puis le fichier remis comme il était :
 
 | Situation | Carte | Champ | Bouton proposé |
 | --- | --- | --- | --- |
+| **Relevé écrit avant ce champ** | `ok` | `neutral` — « Pas encore demandé » | aucun |
 | Passerelles identiques | `ok` | `ok` — « Même sortie que Windows (192.168.1.1) » | aucun |
 | Aucune route dans WSL | `error` | `error` — « Aucune route : WSL ne sort pas, Windows sort par 192.168.1.1 » | `wsl-network-fix` |
 | Passerelles divergentes | `error` | `error` — « Sortie divergente : WSL par 10.9.9.1, Windows par 192.168.1.1 » | `wsl-network-fix` |
 | Divergentes, **root refusé** | `error` | `error` — même phrase | **aucun** |
+| Divergentes, **root pas encore vérifié** | `error` | `error` — même phrase | **aucun** |
 | Distribution arrêtée | `ok` | `neutral` — « Sans objet : aucune distribution en marche » | aucun |
+| WSL muet | `ok` | `neutral` — « Illisible : WSL n'a pas répondu dans le délai » | aucun |
+| Distribution disparue | `ok` | `neutral` — « Illisible : la distribution n'est plus enregistrée » | aucun |
 
-La quatrième ligne est la raison du troisième point de D134 : la panne est dite, et aucun bouton n'est montré,
-parce qu'aucun ne pourrait agir.
+Les lignes « root refusé » et « root pas encore vérifié » sont la raison du troisième point de **D134** : la panne
+est dite, et aucun bouton n'est montré, parce qu'aucun ne pourrait agir.
+
+### Le défaut attrapé au déploiement, et ce qu'il enseigne
+
+La toute première carte servie par le serveur, en v1.1.6+321, affichait :
+
+> Sortie réseau — **Aucune route : WSL ne sort pas, Windows sort par 192.168.1.1**
+
+…alors que WSL sortait parfaitement. Le relevé gardé sur le serveur avait été écrit **avant que ce champ existe**
+et ne portait donc aucune passerelle — et « aucune passerelle rapportée » était lu comme « aucune passerelle
+n'existe ». C'est la première ligne du tableau ci-dessus, qui n'existait pas, et le correctif tient en une règle :
+**l'état du relevé se lit avant sa valeur**, et seul l'état `failed` — WSL interrogé, qui n'a rien répondu — dit
+que la route manque. Une carte ne transforme jamais sa propre ignorance en panne de quelqu'un d'autre.
+
+C'est la même faute que celle corrigée le 01/12 sur l'explorateur de disque, où une mémoire portait une date que
+personne ne lisait : un relevé gardé doit être interrogé sur sa validité avant d'être cru.
 
 ## Le correctif, prouvé en provoquant la panne
 
