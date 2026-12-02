@@ -13,7 +13,7 @@ dépôt et sur la machine ; aucun n'est estimé sauf là où c'est dit explicite
 
 | Zone | Fichiers | Lignes | Nature |
 |---|---|---|---|
-| `apps/backend-pode/lib/` | 64 `.ps1` | 14 366 | la bibliothèque : 387 fonctions, le cœur métier |
+| `apps/backend-pode/lib/` | 64 `.ps1` | 14 366 | la bibliothèque : 377 fonctions, le cœur métier |
 | `apps/backend-pode/probes/` | 29 `.ps1` + 10 `module.psd1` | 4 836 | 19 sondes, 4 sentinelles, 1 résident, 2 modes |
 | `apps/backend-pode/actions/` | 59 `.ps1` | 2 366 | 59 actions, une par fichier, à contrat |
 | `apps/backend-pode/workers/` | 8 `.ps1` | 1 041 | les ouvriers de fond |
@@ -64,13 +64,20 @@ Demain il faut **compiler**, et la question est *où* :
 **C'est le point le plus structurant de toute la migration.** `doc/progress/implemented/update-chain.md` décrit une
 chaîne qui suppose que le code est du texte qu'on copie.
 
-### 3.2 Un binaire en cours d'exécution est VERROUILLÉ
+### 3.2 Un binaire en cours d'exécution est verrouillé — et c'est un procédé connu, pas un risque
 
-`install.ps1` écrit aujourd'hui par-dessus des `.ps1` que le serveur a déjà lus. Windows verrouille un `.exe` et ses
-`.dll` tant que le processus tourne. Il faut donc, au choix : un dossier par version avec bascule d'un lien, un
-remplaçant qui s'exécute depuis un dossier temporaire, ou un service d'installation séparé. L'ordre actuel
-« arrêter → copier → redémarrer » ne suffit plus : la copie peut échouer **après** l'arrêt, et laisser la machine sans
-serveur.
+*Corrigé le 02/12, le propriétaire ayant relevé que ce paragraphe présentait comme délicat une chose documentée : « on
+met en place des process structuré et bien réfléchis pour s'assurer que le déploiement se passe bien ».*
+
+Windows verrouille un `.exe` et ses `.dll` tant que le processus tourne, là où `install.ps1` écrit aujourd'hui
+par-dessus des `.ps1` déjà lus. La réponse est l'**installation côte à côte** : un dossier par version, un point
+d'entrée stable (jonction NTFS `current`), les données en dehors des versions. La nouvelle version est posée complète
+et vérifiée **avant** tout arrêt ; on arrête, on retourne la jonction — opération atomique —, on démarre, et si
+`/api/v1/health` ne répond pas dans le délai, on retourne la jonction sur la version précédente, qui n'a pas bougé.
+Le procédé est décrit en entier dans la conception du 02/12, §11.
+
+**C'est plus sûr que l'existant**, qui arrête, copie par-dessus, puis redémarre : une copie qui échoue après l'arrêt
+laisse la machine sans serveur, et il n'y a rien à retourner.
 
 ### 3.3 La politique d'exécution devient une question de signature
 
@@ -219,7 +226,7 @@ la première étape soit faite pour de vrai.
 | # | Étape | Prouvée par | Estimation |
 |---|---|---|---|
 | 1 | Le SDK installé, un projet vide qui compile, un `.exe` qui écrit une ligne dans le journal du projet | la ligne apparaît dans `state_*.log` sous `VigieService` | 1 séance |
-| 2 | La chaîne de build et de remplacement d'un binaire verrouillé, sans jamais laisser la machine sans serveur | une bascule aller-retour, serveur en ligne aux deux bouts | 2 à 3 séances — **c'est le risque principal** |
+| 2 | La chaîne de build et de remplacement d'un binaire verrouillé, sans jamais laisser la machine sans serveur | une bascule aller-retour, serveur en ligne aux deux bouts | 2 séances — procédé connu (conception §11), à poser avant toute sonde |
 | 3 | Le socle : chemins, journal, état, formats, verrous | les vérificateurs du dépôt, plus des tests unitaires | 2 séances |
 | 4 | Kestrel, `/health`, le middleware de sécurité, les fichiers statiques du panneau | le panneau s'affiche depuis le serveur C#, console propre | 2 séances |
 | 5 | Les lectures pures : 10 à 12 des 19 sondes, celles qui ne font que lire | réponse comparée champ par champ à l'ancien serveur | 4 à 6 séances |
@@ -229,7 +236,7 @@ la première étape soit faite pour de vrai.
 | 9 | Le verrou de Windows Update, et la chaîne de mise à jour complète en C# | la machine retrouvée dans l'état où elle était | 3 séances |
 | 10 | La bascule du port, l'ancien serveur retiré mais gardé | une semaine sans retour en arrière | 1 séance |
 
-**Total estimé : 27 à 34 séances de travail**, l'étape 2 portant à elle seule l'essentiel du risque.
+**Total estimé : 26 à 33 séances de travail.** Le périmètre est conçu en entier d'avance (conception du 02/12) : la route par route est un ordre de LIVRAISON et de preuve, jamais un ordre de découverte.
 
 ---
 
@@ -241,7 +248,7 @@ la première étape soit faite pour de vrai.
   en ne chargeant que les pièces utiles, 56 à 170 ms à chaque tour pour les modes. En C#, zéro : le code est chargé une
   fois. C'est **la moitié du travail d'optimisation de cette semaine qui devient sans objet.**
 - **62 Mo de mémoire** pour les 56 pièces de la bibliothèque, mesurés — soixante-dix fois les 808 Ko qu'elles pèsent sur
-  disque, parce que PowerShell garde l'arbre syntaxique, la forme compilée et les métadonnées de 387 fonctions.
+  disque, parce que PowerShell garde l'arbre syntaxique, la forme compilée et les métadonnées de 377 fonctions.
 - **Le compilateur remplace trois vérificateurs** : `check-layers`, `check-naming` et `check-reachable` existent parce
   que rien ne vérifie PowerShell avant l'exécution.
 - **`@{ message; result }` devient un type.** Le projet note qu'une action qui rend autre chose est silencieusement
