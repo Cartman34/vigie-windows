@@ -117,9 +117,25 @@ function Update-WslUsage {
                 $moved = $false
                 try {
                     $keptGateway = "$($kept.gateway)"
+                    $keptState = "$($kept.gatewayState)"
                     if ($keptGateway) {
                         $hostGateway = "$(@(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction Stop | Sort-Object RouteMetric | Select-Object -First 1).NextHop)"
                         if ($hostGateway -and $hostGateway -ne $keptGateway) { $moved = $true }
+                    } elseif ($keptState -in @('failed', 'timeout', 'distro-missing')) {
+                        <#
+                            A READING THAT COULD NOT CONCLUDE IS NOT KEPT FOR AN HOUR.
+
+                            Found on the deployment of 02/12, which is the case this guard exists for: one reading
+                            came back without a gateway, the card announced that WSL had no route -- and the hourly
+                            gate then held that answer for an hour, while WSL was online the whole time and the
+                            action, asked by hand, answered correctly at once. The test above cannot help here:
+                            there is no kept gateway to compare, which is precisely the state that needs asking
+                            again. So a reading that failed is retried soon, not re-served.
+
+                            Soon, not immediately: WSL answering nothing may be the truth, and the round runs every
+                            thirty seconds. Two minutes is the delay between two attempts in that case.
+                        #>
+                        if (([datetime]::UtcNow - [datetime]$ticks).TotalMinutes -ge 2) { $moved = $true }
                     }
                 } catch { }
                 if (-not $moved) { return $null }

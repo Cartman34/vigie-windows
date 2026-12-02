@@ -155,6 +155,43 @@ là où descendre l'interface aurait à chaque fois le risque de laisser Linux s
 ## La détection, et son rythme
 
 Le relevé de WSL est vanné à une heure : juste pour un disque virtuel, beaucoup trop lent pour une route. La
-vanne s'ouvre donc en avance dès que **la passerelle de Windows ne correspond plus à celle que WSL a rapportée** —
-une lecture de la table de routage de Windows seule, 37 ms, dans une boucle qui tourne déjà toutes les trente
-secondes. Rien n'est demandé à WSL pour ce test.
+vanne s'ouvre donc en avance dans deux cas, décidés sans rien demander à WSL — une lecture de la table de routage
+de Windows seule, 37 ms, dans une boucle qui tourne déjà toutes les trente secondes :
+
+1. **La passerelle de Windows ne correspond plus à celle que WSL a rapportée.**
+2. **Le dernier relevé n'a pas pu conclure** (`failed`, `timeout`, `distro-missing`) et date de plus de deux
+   minutes.
+
+Le second cas vient d'un **deuxième défaut attrapé au déploiement**, celui-là plus grave que le premier. Un relevé
+était revenu sans passerelle ; la carte a annoncé que WSL n'avait pas de route, et la vanne horaire a **tenu cette
+réponse pendant une heure** — alors que WSL sortait, et que l'action interrogée à la main répondait correctement
+sur-le-champ :
+
+```
+$ ask-vigie.ps1 -Type wsl-usage -Module wsl
+"gateway": "192.168.1.1", "gatewayState": "ok", "rootAccess": "ok"
+```
+
+Le premier test de la vanne ne pouvait rien pour ce cas : il compare la passerelle gardée à celle de Windows, et
+il n'y avait **aucune passerelle gardée à comparer** — ce qui est précisément l'état qui demande à être
+réinterrogé. Deux minutes, et non tout de suite : un WSL qui ne répond pas peut être la vérité, et le tour passe
+toutes les trente secondes.
+
+### La vanne, prouvée contre la vraie fonction
+
+`Update-WslUsage` est appelée pour de bon, sur un relevé forcé portant une marque. La marque survit : la vanne a
+tenu. La marque a disparu et une passerelle réelle est écrite : la vanne s'est ouverte et la session a répondu.
+
+| Relevé gardé | Attendu | Observé | Après |
+| --- | --- | --- | --- |
+| frais, passerelle juste | tient | tient | — |
+| frais, passerelle fausse (`10.9.9.1`) | ouvre | ouvre | `192.168.1.1`, `ok` |
+| échec il y a 30 s | tient | tient | — |
+| échec il y a 5 min | ouvre | ouvre | `192.168.1.1`, `ok` |
+| délai dépassé il y a 5 min | ouvre | ouvre | `192.168.1.1`, `ok` |
+| distribution arrêtée, 5 min | tient | tient | — |
+| relevé d'avant ce champ | tient | tient | — |
+| relevé vieux d'une heure | ouvre | ouvre | `192.168.1.1`, `ok` |
+
+**8 sur 8**, et chaque ouverture a produit un relevé réel : la chaîne serveur → tâche cliente → session → WSL est
+prouvée de bout en bout par la même mesure.
