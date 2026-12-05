@@ -33,5 +33,19 @@
       "mcp__Claude_Browser__tabs_close"
     ]
   },
-  "disableAllHooks": true
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/hooks/no-kill.ps1",
+            "timeout": 20,
+            "statusMessage": "Vérification : aucun processus tué"
+          }
+        ]
+      }
+    ]
+  }
 }

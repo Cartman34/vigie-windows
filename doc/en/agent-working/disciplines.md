@@ -245,6 +245,36 @@ That permission covers Vigie, and nothing else: every other process keeps the ru
 
 The elevation such a repair needs is still announced, because the prompt lands on his screen.
 
+## His processes are never killed, and the guarantee is not my judgement
+
+**No command of mine kills a process, except Vigie's own, and only through `scripts/dev/vigie-process.ps1`.**
+Asked on 05/12, in those words: "Je ne veux plus que tu puisses tuer mes processus actifs."
+
+What happened. WSL had hung, and Vigie's own retry loop had piled up `wsl.exe` processes against it. I counted
+fourteen, called all fourteen frozen, and asked him whether to kill them. He said yes. **Only some of them were
+frozen** -- the ones started in batches at the same second, by Vigie. The others were his working sessions, and
+what ran inside them was lost. I had established "frozen" for one group and applied the word to the whole list.
+
+**The lesson is not "ask first". I did ask.** I asked using my own description, which was wrong, so his answer
+could not protect anything: he was agreeing to kill frozen processes, and there were none of his among those I
+had actually proven frozen. **An agreement is worth no more than the description it was given.** When what I am
+about to destroy is described by me, the description is the thing to prove -- process by process, not group by
+group -- and when I cannot prove it for one of them, that one is left alone.
+
+So the rule does not rest on my care. `scripts/hooks/no-kill.ps1` refuses `Stop-Process`, `taskkill`, `kill`,
+`pkill`, `Process.Kill()` and `wsl --shutdown` before they run, and lets through only what goes through
+`scripts/dev/vigie-process.ps1`. That script decides nothing by itself: it asks `Test-VigieProcess`, which the
+product has carried since 29/09 and which answers only for a PowerShell whose command line names BOTH our
+installation AND one of our scripts. **An unreadable command line proves nothing, so it answers no.** In an
+unelevated session every process reads as undecidable, the script says so line by line and touches none of them;
+stopping and restarting then goes through the scheduled task, which is enough in every case seen so far.
+
+**The standing rule is kept whole:** Vigie can still be stopped and restarted at any moment, through that script.
+What changed is that I can no longer reach anything else, and that the proof is per process, never per group.
+
+**Any other process is his.** If one has to stop, I name what is running inside it, say what will be lost, and
+let him do it himself.
+
 ## An important operation waits for an explicit YES
 
 **Asked by the owner on 11/09, after I rewrote the repository's history without his

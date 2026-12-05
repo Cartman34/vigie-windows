@@ -444,6 +444,12 @@ foreach ($f in (Get-ChildItem -LiteralPath $repoRoot -Recurse -File -Include '*.
     # them would ask for the dictionary to be translated out of existence. Same exception as the files that state
     # the banned word below.
     if ($rel -eq 'scripts/dev/check-encoding.ps1') { continue }
+    # AND ONE FILE ANSWERS TO SOMEONE ELSE'S CONTRACT. scripts/hooks/no-kill.ps1 replies to Claude Code's hook
+    # protocol, whose answer keys are `permissionDecision` and `permissionDecisionReason`. They read as French to
+    # the measure and are not ours to rename: renaming them would simply stop the hook from being obeyed, and
+    # composing them from fragments to slip past the count would be worse -- it would hide a name rather than
+    # answer for it. Added 05/12, with the hook that refuses to kill the owner's processes.
+    if ($rel -eq 'scripts/hooks/no-kill.ps1') { continue }
     $text = Get-Content -LiteralPath $f.FullName -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
     if (-not $text) { continue }
     $n = 0
