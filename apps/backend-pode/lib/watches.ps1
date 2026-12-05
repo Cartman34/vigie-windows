@@ -1,6 +1,6 @@
 ﻿# @author Florent HAZARD <f.hazard@sowapps.com>
 # @layer: subject
-# @uses: client-app, format, log, measures, modes, operations, packages, paths, ports, scheduler, server-process, settings, state, var, watch-engine
+# @uses: client-app, format, log, measures, modes, operations, packages, paths, ports, scheduler, server-process, settings, state, store, var, watch-engine
 <#
     Intent: CHEAP READINGS, AND AN EVENT WHEN THE VALUE CHANGES: not recomputing cards in a loop. A module declares one reading and one comparable value; when it changes, the cards that module named are recomputed.
     Usage: dot-sourced by common.ps1, never run on its own.
@@ -96,10 +96,17 @@ function Update-WslUsage {
         gate never held and a client app was asked every thirty seconds instead of every hour -- seen in its log.
     #>
     $kept = $null
+    # THE FAILED ATTEMPTS, AND WHEN THE LAST ONE WAS MADE. They are kept beside the reading because a reading that
+    # never came back writes nothing, and a loop that only counts answers never learns that it is getting none.
+    $fails = 0
+    $lastTry = 0
     try {
         if (Test-PathSafe $path) {
             $kept = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
             $ticks = [long]$kept.atTicks
+            $fails = [int]"$($kept.askFails)"
+            $lastTry = [long]"$($kept.askAtTicks)"
+            if ($lastTry -lt $ticks) { $lastTry = $ticks }
             if ($ticks -and ([datetime]::UtcNow - [datetime]$ticks).TotalMinutes -lt $EveryMinutes) {
                 <#
                     THE GATE OPENS EARLY WHEN WINDOWS HAS MOVED.
@@ -133,9 +140,24 @@ function Update-WslUsage {
                             again. So a reading that failed is retried soon, not re-served.
 
                             Soon, not immediately: WSL answering nothing may be the truth, and the round runs every
-                            thirty seconds. Two minutes is the delay between two attempts in that case.
+                            thirty seconds.
+
+                            AND THE RETRY BACKS OFF, because a WSL that is wedged does not come back by being
+                            asked again. On 05/12 WSL hung with its virtual machine alive and answering nothing:
+                            every call left a `wsl.exe` the deadline could not kill, and this retry kept spawning
+                            them -- twenty-four of them piled up, in batches of eight, one batch per attempt. The
+                            retry had a pace and no brake.
+
+                            So the delay grows with the number of consecutive failures -- two minutes, then ten,
+                            then thirty -- and past three it stops opening early at all: the ordinary hourly gate
+                            takes over, and nothing is asked of a WSL that has already refused to answer three
+                            times. It is counted on the ATTEMPT, not on the answer: an attempt that never comes
+                            back is exactly the one to count, and counting answers left this loop unbraked.
                         #>
-                        if (([datetime]::UtcNow - [datetime]$ticks).TotalMinutes -ge 2) { $moved = $true }
+                        $delays = @(2, 10, 30)
+                        if ($fails -lt $delays.Count) {
+                            if (([datetime]::UtcNow - [datetime]$lastTry).TotalMinutes -ge $delays[$fails]) { $moved = $true }
+                        }
                     }
                 } catch { }
                 if (-not $moved) { return $null }
@@ -147,7 +169,21 @@ function Update-WslUsage {
     if (-not $account.Count) { return $null }
     $answer = $null
     try { $answer = Invoke-ClientTask -Account "$($account[0].Account)" -Type 'wsl-usage' -Module 'wsl' -TimeoutSec 20 -Backend $Backend } catch { }
-    if (-not $answer -or -not $answer.result -or -not $answer.result.ok) { return $null }
+    <#
+        AN ATTEMPT THAT CAME BACK WITH NOTHING IS WRITTEN DOWN, and this is the whole brake.
+
+        Before this, a failed attempt wrote nothing at all: the kept reading kept its old date, the gate reopened
+        on the same test two minutes later, and the loop had no way of knowing it had already failed. With a WSL
+        that hangs rather than refuses, that is a call every two minutes for ever -- and each one left behind a
+        `wsl.exe` that would not die (05/12, twenty-four of them).
+
+        The count is merged into the file rather than written over it: the reading that is there, however old, is
+        what the card still has to show, and an attempt that failed must not erase it.
+    #>
+    if (-not $answer -or -not $answer.result -or -not $answer.result.ok) {
+        try { Update-StateJson -Path $path -Depth 6 -Set @{ askFails = ($fails + 1); askAtTicks = ([datetime]::UtcNow).Ticks } | Out-Null } catch { }
+        return $null
+    }
     $entry = [ordered]@{
         at            = ([datetime]::UtcNow).ToString('o')
         atTicks       = ([datetime]::UtcNow).Ticks
@@ -173,6 +209,20 @@ function Update-WslUsage {
         gatewayState  = "$($answer.result.gatewayState)"
         gatewayDistro = "$($answer.result.gatewayDistro)"
         rootAccess    = "$($answer.result.rootAccess)"
+        <#
+            THE BRAKE IS RELEASED BY A READING THAT CONCLUDED, not by one that merely came back.
+
+            Caught while proving the brake, and it would have made the whole guard useless: the reading reports
+            `ok` when the CALL succeeded, and a WSL that stays silent still produces an orderly report saying so.
+            Counting that as a success reset the counter at every attempt, so the delay never grew and the brake
+            never engaged -- the exact loop of 05/12, with one more layer of politeness.
+
+            So what releases the brake is the STATE of the route reading: 'ok', WSL answered; 'stopped', there
+            was nothing to ask and nothing failed. Anything else is an attempt that did not conclude, and it
+            counts.
+        #>
+        askFails      = $(if ("$($answer.result.gatewayState)" -in @('ok', 'stopped')) { 0 } else { $fails + 1 })
+        askAtTicks    = ([datetime]::UtcNow).Ticks
         vmStartedAt   = "$($answer.result.vmStartedAt)"
         timedOut      = [bool]$answer.result.timedOut
     }

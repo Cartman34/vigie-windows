@@ -30,7 +30,22 @@ foreach ($question in @(@('--status'), @('--version'))) {
     # THE ONE DOOR (lib/wsl.ps1): the answer comes back as a state, so a silence, a refusal and a failure are
     # three different things here instead of three identical strings.
     $r = Invoke-WslCommand -Arguments $question -TimeoutSeconds 30
-    if ($r.State -eq 'timeout') { $timedOut = $true; continue }
+    <#
+        THE FIRST SILENCE STOPS THE READING, and it saves seven calls.
+
+        A wedged WSL does not answer the second question any better than the first, and each unanswered call
+        leaves behind a `wsl.exe` the deadline cannot kill -- on 05/12, twenty-four of them, in batches of eight,
+        one batch per attempt, because this reading went on asking its whole list every time. One silence is
+        enough to know: everything below needs a WSL that speaks.
+    #>
+    if ($r.State -eq 'timeout') {
+        return @{
+            message = "WSL n'a pas répondu dans le délai : lecture abandonnée."
+            result  = @{ ok = $true; distributions = @(); messages = @(); timedOut = $true
+                         gateway = ''; gatewayState = 'timeout'; gatewayDistro = ''; rootAccess = ''
+                         vmStartedAt = ''; at = (Get-Date).ToUniversalTime().ToString('o') }
+        }
+    }
     foreach ($line in @("$($r.Output)" -split "`r?`n")) {
         # WSL PREFIXES WHAT IT HAS TO SAY WITH ITS OWN NAME. Everything else is the answer we asked for.
         $t = "$line".Trim() -replace "`0", ''
